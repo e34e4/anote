@@ -129,7 +129,7 @@ namespace SilentNotes.Services
             catch (Exception ex)
             {
                 LastError = ex.Message;
-                AnoteFileLog.Error("WebDAV", "Bookmarks sync failed", ex);
+                AnoteFileLog.LogSyncFailure("WebDAV", "Bookmarks sync failed", ex);
                 return BookySyncResult.Failed;
             }
             finally

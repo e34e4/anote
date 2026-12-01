@@ -185,6 +185,59 @@ namespace SilentNotes.Workers
             Write(AnoteLogSeverity.Error, page, FormatWithException(message, ex));
         }
 
+        /// <summary>
+        /// Logs a sync/network failure as Warn when the server looks unreachable/timed out,
+        /// otherwise as Error. Unreachable WebDAV must not look like an app crash.
+        /// </summary>
+        public static void LogSyncFailure(string page, string message, Exception ex)
+        {
+            if (IsLikelyUnreachableNetworkFailure(ex))
+                Warn(page, message, ex);
+            else
+                Error(page, message, ex);
+        }
+
+        /// <summary>
+        /// True when <paramref name="ex"/> (or an inner exception) indicates a timeout,
+        /// DNS/connect failure, or cancelled HTTP request — i.e. the remote host is unreachable.
+        /// </summary>
+        public static bool IsLikelyUnreachableNetworkFailure(Exception ex)
+        {
+            for (Exception cur = ex; cur != null; cur = cur.InnerException)
+            {
+                if (cur is TimeoutException
+                    || cur is TaskCanceledException
+                    || cur is OperationCanceledException
+                    || cur is System.Net.Http.HttpRequestException
+                    || cur is System.Net.Sockets.SocketException
+                    || cur is System.Net.WebException)
+                {
+                    return true;
+                }
+
+                string typeName = cur.GetType().Name;
+                if (typeName.IndexOf("ConnectionFailed", StringComparison.OrdinalIgnoreCase) >= 0
+                    || typeName.IndexOf("FlurlHttpTimeout", StringComparison.OrdinalIgnoreCase) >= 0
+                    || typeName.IndexOf("FlurlHttpException", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    return true;
+                }
+
+                string msg = cur.Message ?? string.Empty;
+                if (msg.IndexOf("Timeout was reached", StringComparison.OrdinalIgnoreCase) >= 0
+                    || msg.IndexOf("Connection failure", StringComparison.OrdinalIgnoreCase) >= 0
+                    || msg.IndexOf("Name or service not known", StringComparison.OrdinalIgnoreCase) >= 0
+                    || msg.IndexOf("No such host", StringComparison.OrdinalIgnoreCase) >= 0
+                    || msg.IndexOf("Network is unreachable", StringComparison.OrdinalIgnoreCase) >= 0
+                    || msg.IndexOf("Connection refused", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
         private static string FormatWithException(string message, Exception ex)
         {
             string detail = message ?? string.Empty;
@@ -398,7 +451,26 @@ namespace SilentNotes.Workers
 
             return text.IndexOf("unexpected acknowledgement for render batch", StringComparison.OrdinalIgnoreCase) >= 0
                 || text.IndexOf("cannot read properties of undefined (reading 'symbol()')", StringComparison.OrdinalIgnoreCase) >= 0
-                || text.IndexOf("cannot read property 'symbol()' of undefined", StringComparison.OrdinalIgnoreCase) >= 0;
+                || text.IndexOf("cannot read property 'symbol()' of undefined", StringComparison.OrdinalIgnoreCase) >= 0
+                || IsBenignMauiTeardownNoise(text);
+        }
+
+        /// <summary>
+        /// MAUI can throw ObjectDisposedException(IServiceProvider) while destroying focused
+        /// Entry views (HideSoftInputOnTappedChangedManager). That is teardown noise, not a crash
+        /// caused by app logic, and must not terminate the process or spam error email.
+        /// </summary>
+        public static bool IsBenignMauiTeardownNoise(string text)
+        {
+            if (string.IsNullOrEmpty(text))
+                return false;
+
+            if (text.IndexOf("ObjectDisposedException", StringComparison.OrdinalIgnoreCase) < 0)
+                return false;
+
+            return text.IndexOf("IServiceProvider", StringComparison.OrdinalIgnoreCase) >= 0
+                || text.IndexOf("HideSoftInputOnTappedChangedManager", StringComparison.OrdinalIgnoreCase) >= 0
+                || text.IndexOf("ServiceProviderEngineScope", StringComparison.OrdinalIgnoreCase) >= 0;
         }
 
         private static bool IsErrorAlreadySent(string signature)

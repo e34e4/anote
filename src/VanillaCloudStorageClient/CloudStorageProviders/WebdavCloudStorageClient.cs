@@ -24,6 +24,11 @@ namespace VanillaCloudStorageClient.CloudStorageProviders
     /// </summary>
     public class WebdavCloudStorageClient : CloudStorageClientBase, ICloudStorageClient
     {
+        /// <summary>
+        /// Per-request timeout. Flurl's default is ~100s; that hangs the app when WebDAV is offline.
+        /// </summary>
+        private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(12);
+
         private readonly bool _useSocketsForPropFind;
 
         /// <summary>
@@ -54,6 +59,7 @@ namespace VanillaCloudStorageClient.CloudStorageProviders
                 await GetFlurl(credentials.AcceptInvalidCertificate)
                     .Request(credentials.Url, filename)
                     .WithBasicAuthOrAnonymous(credentials.Username, credentials.UnprotectedPassword)
+                    .WithTimeout(RequestTimeout)
                     .PutAsync(content);
             }
             catch (Exception ex)
@@ -72,6 +78,7 @@ namespace VanillaCloudStorageClient.CloudStorageProviders
                 return await GetFlurl(credentials.AcceptInvalidCertificate)
                     .Request(credentials.Url, filename)
                     .WithBasicAuthOrAnonymous(credentials.Username, credentials.UnprotectedPassword)
+                    .WithTimeout(RequestTimeout)
                     .GetBytesAsync();
             }
             catch (Exception ex)
@@ -90,6 +97,7 @@ namespace VanillaCloudStorageClient.CloudStorageProviders
                 await GetFlurl(credentials.AcceptInvalidCertificate)
                     .Request(credentials.Url, filename)
                     .WithBasicAuthOrAnonymous(credentials.Username, credentials.UnprotectedPassword)
+                    .WithTimeout(RequestTimeout)
                     .DeleteAsync();
             }
             catch (Exception ex)
@@ -125,7 +133,7 @@ namespace VanillaCloudStorageClient.CloudStorageProviders
                         .WithBasicAuthOrAnonymous(credentials.Username, credentials.UnprotectedPassword)
                         .WithHeader("Depth", "1")
                         .WithHeader("Content-Type", "application/xml")
-                        .WithTimeout(20)
+                        .WithTimeout(RequestTimeout)
                         .SendAsync(new HttpMethod("PROPFIND"), content)
                         .ReceiveStream())
                     {
@@ -153,7 +161,7 @@ namespace VanillaCloudStorageClient.CloudStorageProviders
                     })
                     {
                         using (HttpClient httpClient = new HttpClient(httpMessageHandler, false) // Disposed by its own "using"
-                            { Timeout = TimeSpan.FromSeconds(20) })
+                            { Timeout = RequestTimeout })
                         using (HttpRequestMessage msg = new HttpRequestMessage(new HttpMethod("PROPFIND"), url))
                         {
                             msg.Content = content;

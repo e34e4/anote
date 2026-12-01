@@ -2,6 +2,15 @@
 
 Collected from [GitHub Releases](https://github.com/e34e4/anote/releases).
 
+## Version 1.3.137 (v1.3.137)
+
+Date: 2026-12-01 · Tag: `v1.3.137` · [GitHub](https://github.com/e34e4/anote/releases/tag/v1.3.137)
+
+• Unreachable WebDAV no longer freezes or crashes startup: cloud sync runs in the background with short timeouts and soft failure logging.
+• Swallow benign MAUI teardown ObjectDisposedException (IServiceProvider focus handler) so it does not kill the process.
+
+---
+
 ## Version 1.3.136 (v1.3.136)
 
 Date: 2026-11-27 · Tag: `v1.3.136` · [GitHub](https://github.com/e34e4/anote/releases/tag/v1.3.136)

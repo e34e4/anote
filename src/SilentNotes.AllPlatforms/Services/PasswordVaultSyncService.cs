@@ -123,7 +123,7 @@ namespace SilentNotes.Services
             catch (Exception ex)
             {
                 LastError = ex.Message;
-                AnoteFileLog.Error("Password", "Vault sync failed", ex);
+                AnoteFileLog.LogSyncFailure("Password", "Vault sync failed", ex);
                 return PasswordVaultSyncResult.Failed;
             }
             finally

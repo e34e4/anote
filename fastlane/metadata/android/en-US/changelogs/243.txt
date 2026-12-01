@@ -1,0 +1,2 @@
+• Unreachable WebDAV no longer freezes or crashes startup: cloud sync runs in the background with short timeouts and soft failure logging.
+• Swallow benign MAUI teardown ObjectDisposedException (IServiceProvider focus handler) so it does not kill the process.

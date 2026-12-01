@@ -96,6 +96,13 @@ namespace SilentNotes.Platforms
                 return;
             }
 
+            if (IsBenignMauiTeardown(e.ExceptionObject))
+            {
+                global::Android.Util.Log.Warn(Tag, "UnhandledException (benign MAUI teardown): " + e.ExceptionObject);
+                AnoteFileLog.Warn("Diag", "UnhandledException (benign MAUI teardown)", e.ExceptionObject as Exception);
+                return;
+            }
+
             global::Android.Util.Log.Error(Tag, "UnhandledException (isTerminating=" + e.IsTerminating + "): " + e.ExceptionObject);
             if (e.ExceptionObject is Exception unhandledEx)
                 AnoteFileLog.Error("Diag", "UnhandledException (isTerminating=" + e.IsTerminating + ")", unhandledEx);
@@ -116,6 +123,13 @@ namespace SilentNotes.Platforms
                 return;
             }
 
+            if (IsBenignMauiTeardown(e.Exception) || AnoteFileLog.IsLikelyUnreachableNetworkFailure(e.Exception))
+            {
+                global::Android.Util.Log.Warn(Tag, "UnobservedTaskException (benign/network): " + e.Exception);
+                AnoteFileLog.Warn("Diag", "UnobservedTaskException (benign/network)", e.Exception);
+                return;
+            }
+
             global::Android.Util.Log.Error(Tag, "UnobservedTaskException: " + e.Exception);
             AnoteFileLog.Error("Diag", "UnobservedTaskException", e.Exception);
         }
@@ -131,6 +145,15 @@ namespace SilentNotes.Platforms
                 return;
             }
 
+            // Without Handled=true this ObjectDisposedException during OnDestroy kills the process.
+            if (IsBenignMauiTeardown(e.Exception))
+            {
+                e.Handled = true;
+                global::Android.Util.Log.Warn(Tag, "AndroidUnhandledException (benign MAUI teardown, swallowed): " + e.Exception);
+                AnoteFileLog.Warn("Diag", "AndroidUnhandledException (benign MAUI teardown, swallowed)", e.Exception);
+                return;
+            }
+
             global::Android.Util.Log.Error(Tag, "AndroidUnhandledException: " + e.Exception);
             AnoteFileLog.Error("Diag", "AndroidUnhandledException", e.Exception);
         }
@@ -138,7 +161,13 @@ namespace SilentNotes.Platforms
         private static bool IsRenderBatchDesync(object exceptionOrText)
         {
             string text = exceptionOrText?.ToString() ?? string.Empty;
-            return AnoteFileLog.IsNonReportableFrameworkNoise(text);
+            return AnoteFileLog.IsNonReportableFrameworkNoise(text)
+                && !AnoteFileLog.IsBenignMauiTeardownNoise(text);
+        }
+
+        private static bool IsBenignMauiTeardown(object exceptionOrText)
+        {
+            return AnoteFileLog.IsBenignMauiTeardownNoise(exceptionOrText?.ToString() ?? string.Empty);
         }
 
         private static void RequestReloadIfRenderBatchDesync(object exceptionOrText)

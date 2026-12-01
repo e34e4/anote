@@ -168,34 +168,59 @@
 			// Start the local LAN bridge if the user enabled it (HTTP/WebSocket server).
 			LanBridgeViewModel.StartIfEnabled(LanBridgeService, SettingsService);
 
+			// WebDAV / cloud sync must not block first render: an unreachable host used to hold
+			// OnAfterRenderAsync for tens of seconds per sync and could tear down the Blazor
+			// circuit mid-await. Keep Booky-before-repo ordering inside the background task.
+			_ = RunStartupCloudSyncsAsync();
+		}
+	}
+
+	/// <summary>
+	/// Runs optional WebDAV syncs and repository auto-sync off the first-render path.
+	/// Unreachable servers are logged and ignored so they cannot crash or freeze the UI.
+	/// </summary>
+	private async Task RunStartupCloudSyncsAsync()
+	{
+		try
+		{
+			// Leave the Blazor renderer before any network wait.
+			await Task.Yield();
+
 			// Pull new bookmarks from the shared Booky file before the repository is synchronized,
 			// so the bookmark sync and the repository sync do not write the repository concurrently.
-			if (BookySyncService.IsConfigured)
-				await BookySyncService.SyncAsync();
+			await TryStartupSyncAsync("Bookmarks", () => BookySyncService.IsConfigured, () => BookySyncService.SyncAsync());
+			await TryStartupSyncAsync("Password vault", () => PasswordVaultSyncService.IsConfigured, () => PasswordVaultSyncService.SyncAsync());
+			await TryStartupSyncAsync("Abro AI", () => AbroAiSyncService.IsConfigured, () => AbroAiSyncService.SyncAsync());
+			await TryStartupSyncAsync("Abro bookmarks", () => AbroBookmarkSyncService.IsConfigured, () => AbroBookmarkSyncService.SyncAsync());
+			await TryStartupSyncAsync("Abro history", () => AbroHistorySyncService.IsConfigured, () => AbroHistorySyncService.SyncAsync());
+			await TryStartupSyncAsync("Abro tabs", () => AbroTabsSyncService.IsConfigured, () => AbroTabsSyncService.SyncAsync());
 
-			// Sync the encrypted password vault over the same WebDAV credentials (Password path).
-			if (PasswordVaultSyncService.IsConfigured)
-				await PasswordVaultSyncService.SyncAsync();
-
-			// Sync Abro AI providers, bookmarks and history over the same Booky WebDAV credentials.
-			if (AbroAiSyncService.IsConfigured)
-				await AbroAiSyncService.SyncAsync();
-			if (AbroBookmarkSyncService.IsConfigured)
-				await AbroBookmarkSyncService.SyncAsync();
-			if (AbroHistorySyncService.IsConfigured)
-				await AbroHistorySyncService.SyncAsync();
-			if (AbroTabsSyncService.IsConfigured)
-				await AbroTabsSyncService.SyncAsync();
-
-			// Pausing the synchronization allows to user to switch to another app, to copy and
-			// paste some content, without an interferring synchronization when switching back.
+			// Pausing the synchronization allows the user to switch to another app, to copy and
+			// paste some content, without an interfering synchronization when switching back.
 			TimeSpan synchronizationPause = TimeSpan.FromMinutes(2);
 			if ((SynchronizationState.LastFinishedSynchronization == null) ||
 				(DateTime.UtcNow - SynchronizationState.LastFinishedSynchronization.Value > synchronizationPause))
 			{
-				// Do not await the synchronization, so it runs in the background.
 				_ = SynchronizationService.AutoSynchronizeAtStartup(Ioc.Instance);
 			}
+		}
+		catch (Exception ex)
+		{
+			AnoteFileLog.Warn("WebDAV", "Startup cloud sync aborted", ex);
+		}
+	}
+
+	private static async Task TryStartupSyncAsync(string label, Func<bool> isConfigured, Func<Task> sync)
+	{
+		try
+		{
+			if (!isConfigured())
+				return;
+			await sync().ConfigureAwait(false);
+		}
+		catch (Exception ex)
+		{
+			AnoteFileLog.LogSyncFailure("WebDAV", label + " startup sync failed", ex);
 		}
 	}
 

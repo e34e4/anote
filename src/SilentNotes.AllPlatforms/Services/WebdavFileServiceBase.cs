@@ -206,7 +206,8 @@ namespace SilentNotes.Services
             return url;
         }
 
-        private static HttpClient CreateHttpClient(string username, string password, int timeoutSeconds = 30)
+        // Keep timeouts short so an unreachable host fails fast instead of freezing the UI.
+        private static HttpClient CreateHttpClient(string username, string password, int timeoutSeconds = 12)
         {
             var handler = new SocketsHttpHandler
             {
