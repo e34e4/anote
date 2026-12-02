@@ -181,6 +181,7 @@
     <Compile Include="$(MSBuildThisFileDirectory)Workers\NoteSystemTags.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Workers\NoteMover.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Workers\NoteRepositoryMerger.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Workers\NoteTitleDedupe.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Workers\NoteRepositoryUpdater.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Workers\RelativeGuid.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Workers\SearchableHtmlConverter.cs" />

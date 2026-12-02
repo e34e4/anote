@@ -1,0 +1,2 @@
+• Contacts: virtualize list and collapse CRM editors so large contact libraries no longer freeze or crash the WebView.
+• Notes: same-title duplicates are consolidated on sync/load; differing bodies are merged into one note.

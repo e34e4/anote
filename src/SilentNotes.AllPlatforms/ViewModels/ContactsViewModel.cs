@@ -159,20 +159,24 @@ namespace SilentNotes.ViewModels
         }
 
         /// <summary>
-        /// Gets the filtered contacts.
+        /// Gets the filtered contacts. Returns <see cref="List{T}"/> so Blazor
+        /// <c>Virtualize</c> can bind without copying the full unfiltered list.
         /// </summary>
-        public IReadOnlyList<ContactItemViewModel> FilteredContacts
+        public List<ContactItemViewModel> FilteredContacts
         {
             get
             {
+                string query = _filter?.Trim().ToLowerInvariant();
+                bool hasQuery = !string.IsNullOrEmpty(query);
+                if (!_filterDueFollowUpOnly && !hasQuery)
+                    return _contacts;
+
                 IEnumerable<ContactItemViewModel> list = _contacts;
                 if (_filterDueFollowUpOnly)
                     list = list.Where(c => c.IsFollowUpDue);
-
-                string query = _filter?.Trim().ToLowerInvariant();
-                if (string.IsNullOrEmpty(query))
-                    return list.ToList();
-                return list.Where(c => c.Matches(query)).ToList();
+                if (hasQuery)
+                    list = list.Where(c => c.Matches(query));
+                return list.ToList();
             }
         }
 

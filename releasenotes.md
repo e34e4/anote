@@ -2,6 +2,15 @@
 
 Collected from [GitHub Releases](https://github.com/e34e4/anote/releases).
 
+## Version 1.3.138 (v1.3.138)
+
+Date: 2026-12-02
+
+• Contacts tab: stop WebView freeze/crash with large contact lists by virtualizing rows and collapsing CRM editors until opened (same approach as the Password tab).
+• Notes: prevent duplicate titles on capture/create; WebDAV sync and repository load consolidate same-name notes and merge differing bodies into one.
+
+---
+
 ## Version 1.3.137 (v1.3.137)
 
 Date: 2026-12-01 · Tag: `v1.3.137` · [GitHub](https://github.com/e34e4/anote/releases/tag/v1.3.137)

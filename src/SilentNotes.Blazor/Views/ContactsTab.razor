@@ -8,7 +8,8 @@
 <style type="text/css">
 	.contacts-list {
 		overflow-y: auto;
-		max-height: calc(100vh - 340px);
+		height: calc(100vh - 340px);
+		min-height: 200px;
 	}
 	.contact-index {
 		grid-area: num;
@@ -76,8 +77,9 @@
 	else
 	{
 		<div class="contacts-list">
-			@foreach (var contact in ViewModel.FilteredContacts)
-			{
+			@* Virtualize + collapsed CRM: hundreds of contacts with open MudSelect/MudTextField
+			   editors stalls or desyncs the Blazor WebView (same pattern as PasswordTab). *@
+			<Virtualize Items="ViewModel.FilteredContacts" Context="contact" ItemSize="120">
 				<MudPaper Elevation="1" Class="pa-2 my-2 contact-card" @key="contact.Id">
 					<div class="d-flex align-center">
 						<MudText Class="contact-index mr-2">@contact.Index</MudText>
@@ -97,6 +99,9 @@
 							Variant="Variant.Text" Margin="Margin.Dense" Class="flex-grow-1"
 							Placeholder="@LanguageService["contact_name"]" />
 						<MudStack Row="true" Spacing="0" Class="flex-shrink-0">
+							<MudIconButton Icon="@(IsCrmExpandedOf(contact) ? Icons.Material.Filled.ExpandLess : Icons.Material.Filled.Notes)"
+								Size="Size.Small" Color="@(IsCrmExpandedOf(contact) ? Color.Primary : Color.Default)"
+								OnClick="@(() => ToggleCrm(contact))" title="@LanguageService["contact_notes"]" />
 							<MudIconButton Icon="@Icons.Material.Filled.Edit" Size="Size.Small" OnClick="@(() => ViewModel.StartEditNumbersCommand.Execute(contact))" title="@LanguageService["contact_edit"]" />
 							<MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small" OnClick="@(() => ViewModel.DeleteCommand.Execute(contact))" title="@LanguageService["contact_delete"]" />
 						</MudStack>
@@ -132,41 +137,44 @@
 						}
 					</div>
 
-					<div class="contact-crm pl-2">
-						<MudText Typo="Typo.caption" Class="contact-empty-number mb-1">@LanguageService["contact_notes"]</MudText>
-						<MudTextField @bind-Value="contact.Notes" Variant="Variant.Outlined" Margin="Margin.Dense" Lines="2" AutoGrow="true"
-							Placeholder="@LanguageService["contact_notes_placeholder"]" Class="mb-2" />
+					@if (IsCrmExpandedOf(contact))
+					{
+						<div class="contact-crm pl-2">
+							<MudText Typo="Typo.caption" Class="contact-empty-number mb-1">@LanguageService["contact_notes"]</MudText>
+							<MudTextField @bind-Value="contact.Notes" Variant="Variant.Outlined" Margin="Margin.Dense" Lines="2" AutoGrow="true"
+								Placeholder="@LanguageService["contact_notes_placeholder"]" Class="mb-2" />
 
-						<MudText Typo="Typo.caption" Class="contact-empty-number mb-1">@LanguageService["contact_follow_up_interval"]</MudText>
-						<MudSelect T="int" @bind-Value="contact.FollowUpIntervalDays" Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true" Class="mb-2">
-							@foreach (var days in ContactsViewModel.FollowUpIntervalChoices)
+							<MudText Typo="Typo.caption" Class="contact-empty-number mb-1">@LanguageService["contact_follow_up_interval"]</MudText>
+							<MudSelect T="int" @bind-Value="contact.FollowUpIntervalDays" Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true" Class="mb-2">
+								@foreach (var days in ContactsViewModel.FollowUpIntervalChoices)
+								{
+									<MudSelectItem T="int" Value="days">@ViewModel.FormatFollowUpInterval(days)</MudSelectItem>
+								}
+							</MudSelect>
+
+							<MudStack Row="true" Spacing="1" Wrap="Wrap.Wrap" Class="mb-2">
+								<MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small"
+									OnClick="@(() => ViewModel.MarkContactedCommand.Execute(contact))">@LanguageService["contact_mark_contacted"]</MudButton>
+								<MudTextField @bind-Value="contact.DraftLogSummary" Variant="Variant.Outlined" Margin="Margin.Dense" Class="flex-grow-1"
+									Placeholder="@LanguageService["contact_log_summary_placeholder"]" />
+								<MudButton Variant="Variant.Outlined" Size="Size.Small"
+									OnClick="@(() => ViewModel.LogInteractionCommand.Execute(contact))">@LanguageService["contact_log_interaction"]</MudButton>
+							</MudStack>
+
+							@if (contact.RecentInteractionLog.Count > 0)
 							{
-								<MudSelectItem T="int" Value="days">@ViewModel.FormatFollowUpInterval(days)</MudSelectItem>
+								<MudText Typo="Typo.caption" Class="contact-empty-number mb-1">@LanguageService["contact_interaction_log"]</MudText>
+								@foreach (var entry in contact.RecentInteractionLog)
+								{
+									<MudText Typo="Typo.caption" Class="contact-interaction-line mb-1">
+										@entry.Utc.ToLocalTime().ToString("g") — @(string.IsNullOrWhiteSpace(entry.Summary) ? LanguageService["contact_interaction_contacted"] : entry.Summary)
+									</MudText>
+								}
 							}
-						</MudSelect>
-
-						<MudStack Row="true" Spacing="1" Wrap="Wrap.Wrap" Class="mb-2">
-							<MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small"
-								OnClick="@(() => ViewModel.MarkContactedCommand.Execute(contact))">@LanguageService["contact_mark_contacted"]</MudButton>
-							<MudTextField @bind-Value="contact.DraftLogSummary" Variant="Variant.Outlined" Margin="Margin.Dense" Class="flex-grow-1"
-								Placeholder="@LanguageService["contact_log_summary_placeholder"]" />
-							<MudButton Variant="Variant.Outlined" Size="Size.Small"
-								OnClick="@(() => ViewModel.LogInteractionCommand.Execute(contact))">@LanguageService["contact_log_interaction"]</MudButton>
-						</MudStack>
-
-						@if (contact.RecentInteractionLog.Count > 0)
-						{
-							<MudText Typo="Typo.caption" Class="contact-empty-number mb-1">@LanguageService["contact_interaction_log"]</MudText>
-							@foreach (var entry in contact.RecentInteractionLog)
-							{
-								<MudText Typo="Typo.caption" Class="contact-interaction-line mb-1">
-									@entry.Utc.ToLocalTime().ToString("g") — @(string.IsNullOrWhiteSpace(entry.Summary) ? LanguageService["contact_interaction_contacted"] : entry.Summary)
-								</MudText>
-							}
-						}
-					</div>
+						</div>
+					}
 				</MudPaper>
-			}
+			</Virtualize>
 		</div>
 	}
 </div>
@@ -178,8 +186,22 @@
 	[Parameter]
 	public ContactsViewModel ViewModel { get; set; }
 
+	private Guid? _expandedCrmContactId;
+
 	private void ToggleDueFollowUpFilter()
 	{
 		ViewModel.FilterDueFollowUpOnly = !ViewModel.FilterDueFollowUpOnly;
+	}
+
+	private bool IsCrmExpandedOf(ContactItemViewModel contact)
+	{
+		return (contact != null) && (_expandedCrmContactId == contact.Id);
+	}
+
+	private void ToggleCrm(ContactItemViewModel contact)
+	{
+		if (contact == null)
+			return;
+		_expandedCrmContactId = IsCrmExpandedOf(contact) ? null : contact.Id;
 	}
 }

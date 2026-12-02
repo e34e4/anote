@@ -61,6 +61,9 @@ namespace SilentNotes.Workers
                 throw new ArgumentNullException(nameof(repository));
 
             changed = false;
+            // Collapse any pre-existing same-title duplicates (e.g. from older syncs) first.
+            changed |= NoteTitleDedupe.ConsolidateDuplicateTitles(repository);
+
             string todayTitle = GetTodayTitle();
             NoteModel today = FindTodayNote(repository, todayTitle);
             if (today != null)

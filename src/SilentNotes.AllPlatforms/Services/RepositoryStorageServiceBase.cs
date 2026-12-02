@@ -104,6 +104,9 @@ namespace SilentNotes.Services
                 if (voiceChanged)
                     modelWasUpdated = true;
 
+                if (NoteTitleDedupe.ConsolidateDuplicateTitles(repositoryModel))
+                    modelWasUpdated = true;
+
                 DailyNoteHelper.EnsureTodayWithoutCalendar(repositoryModel, out bool dailyChanged);
                 if (dailyChanged)
                     modelWasUpdated = true;

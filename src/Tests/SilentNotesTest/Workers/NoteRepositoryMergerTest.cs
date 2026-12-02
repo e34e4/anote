@@ -488,5 +488,52 @@ namespace SilentNotesTest.Workers
             Assert.IsTrue(result.Contacts.ContainsById(contact2.Id));
             Assert.IsTrue(result.Contacts.ContainsById(contact4.Id));
         }
+
+        [TestMethod]
+        public void MergeSameTitleNotesCombinesDifferingBodies()
+        {
+            NoteModel local = new NoteModel
+            {
+                HtmlContent = "<h1>2026-12-02</h1><p>local line</p>",
+                ModifiedAt = new DateTime(2000, 01, 02),
+            };
+            NoteModel remote = new NoteModel
+            {
+                HtmlContent = "<h1>2026-12-02</h1><p>remote line</p>",
+                ModifiedAt = new DateTime(2000, 01, 01),
+            };
+            NoteRepositoryModel clientRepo = new NoteRepositoryModel { Id = Guid.NewGuid() };
+            clientRepo.Notes.Add(local);
+            NoteRepositoryModel serverRepo = new NoteRepositoryModel { Id = clientRepo.Id };
+            serverRepo.Notes.Add(remote);
+
+            NoteRepositoryMerger merger = new NoteRepositoryMerger();
+            NoteRepositoryModel result = merger.Merge(clientRepo, serverRepo);
+
+            Assert.AreEqual(1, result.Notes.Count);
+            Assert.AreEqual(local.Id, result.Notes[0].Id);
+            StringAssert.Contains(result.Notes[0].HtmlContent, "local line");
+            StringAssert.Contains(result.Notes[0].HtmlContent, "remote line");
+            Assert.IsTrue(result.DeletedNotes.Exists(item => item.Id == remote.Id));
+        }
+
+        [TestMethod]
+        public void MergeIdenticalTitleDuplicatesKeepsOne()
+        {
+            string html = "<h1>Same</h1><p>body</p>";
+            NoteModel local = new NoteModel { HtmlContent = html, ModifiedAt = new DateTime(2000, 01, 02) };
+            NoteModel remote = new NoteModel { HtmlContent = html, ModifiedAt = new DateTime(2000, 01, 01) };
+            NoteRepositoryModel clientRepo = new NoteRepositoryModel { Id = Guid.NewGuid() };
+            clientRepo.Notes.Add(local);
+            NoteRepositoryModel serverRepo = new NoteRepositoryModel { Id = clientRepo.Id };
+            serverRepo.Notes.Add(remote);
+
+            NoteRepositoryMerger merger = new NoteRepositoryMerger();
+            NoteRepositoryModel result = merger.Merge(clientRepo, serverRepo);
+
+            Assert.AreEqual(1, result.Notes.Count);
+            Assert.AreEqual(html, result.Notes[0].HtmlContent);
+            Assert.IsTrue(result.DeletedNotes.Exists(item => item.Id == remote.Id));
+        }
     }
 }

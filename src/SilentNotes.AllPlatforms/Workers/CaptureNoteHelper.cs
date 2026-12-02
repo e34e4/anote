@@ -26,9 +26,19 @@ namespace SilentNotes.Workers
         private const string ScratchpadHeader = "<h1>Scratchpad</h1>";
 
         /// <summary>
-        /// Inserts a new text note at the top of the repository.
+        /// Inserts a new text note at the top of the repository, or appends to an existing note
+        /// that already has the same title.
         /// </summary>
         public static NoteModel CreateTextNote(NoteRepositoryModel repository, string title, string text)
+        {
+            return NoteTitleDedupe.CreateOrAppendTextNote(repository, title, text);
+        }
+
+        /// <summary>
+        /// Inserts a new text note without checking for an existing title. Prefer
+        /// <see cref="CreateTextNote"/> for normal capture paths.
+        /// </summary>
+        internal static NoteModel CreateTextNoteUnchecked(NoteRepositoryModel repository, string title, string text)
         {
             if (repository == null)
                 throw new ArgumentNullException(nameof(repository));

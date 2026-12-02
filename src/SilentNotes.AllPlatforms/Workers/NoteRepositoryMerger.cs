@@ -55,6 +55,11 @@ namespace SilentNotes.Workers
                 result.OrderModifiedAt = remoteRepository.OrderModifiedAt;
             }
 
+            // Same derived title (e.g. two daily notes "2026-12-02" from different devices) → one note.
+            // Differing bodies are concatenated; identical duplicates are tombstoned.
+            if (NoteTitleDedupe.ConsolidateDuplicateTitles(result))
+                result.RefreshOrderModifiedAt();
+
             result.RemoveUnusedSafes();
             BringPinnedToTop(result.Notes);
             return result;
