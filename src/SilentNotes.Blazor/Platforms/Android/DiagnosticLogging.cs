@@ -177,8 +177,10 @@ namespace SilentNotes.Platforms
 
             lock (ReloadGate)
             {
-                // Debounce the flood of UnobservedTaskException entries for one desync.
-                if ((DateTime.UtcNow - _lastReloadRequestUtc) < TimeSpan.FromSeconds(3))
+                // Debounce the flood of UnobservedTaskException entries for one desync,
+                // including late "There is no browser renderer with ID N" acks from the old renderer
+                // arriving while the WebView is finishing its reload.
+                if ((DateTime.UtcNow - _lastReloadRequestUtc) < TimeSpan.FromSeconds(6))
                     return;
                 _lastReloadRequestUtc = DateTime.UtcNow;
             }

@@ -62,7 +62,7 @@ public partial class MainPage : ContentPage
         finally
         {
             // Allow another recovery after a short cooldown (JS side also rate-limits).
-            await Task.Delay(2000);
+            await Task.Delay(4000);
             _autoReloadInProgress = false;
         }
     }

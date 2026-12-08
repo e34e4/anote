@@ -4,7 +4,13 @@
 	var RENDER_BATCH_MARKERS = [
 		"unexpected acknowledgement for render batch",
 		"cannot read properties of undefined (reading 'symbol()')",
-		"cannot read property 'symbol()' of undefined"
+		"cannot read property 'symbol()' of undefined",
+		"no element is currently associated with component",
+		"there is no browser renderer with id",
+		"not a valid logical element",
+		"cannot set attribute on non-element child",
+		"cannot remove attribute from non-element child",
+		"cannot set text content on non-text child"
 	];
 	var RELOAD_COUNT_KEY = "anote_rb_autoreload_count";
 	var RELOAD_TS_KEY = "anote_rb_autoreload_ts";

@@ -44,6 +44,13 @@ namespace SilentNotes.Workers
         public long MinValidFileSize { get; set; }
 
         /// <summary>
+        /// Gets or sets an optional content validator. When set, a temporary file must pass this
+        /// check before it is allowed to replace an existing file. Use this to reject files that
+        /// pass the size check but are still unusable (e.g. XML filled with NUL bytes).
+        /// </summary>
+        public Func<string, bool> ContentValidator { get; set; }
+
+        /// <summary>
         /// Writes to a file, so that the integrity of the exsting file is guaranteed until the
         /// new file is written completely.
         /// </summary>
@@ -82,6 +89,13 @@ namespace SilentNotes.Workers
                 writingDelegate(tempFileStream);
             }
 
+            if (!FileExistsAndHasValidSize(tempFilePath) || !PassesContentValidator(tempFilePath))
+            {
+                TryDeleteFile(tempFilePath);
+                throw new InvalidOperationException(
+                    string.Format("Refusing to replace '{0}' with invalid temporary content.", filePath));
+            }
+
             // Now that the new file is written completely (process was not killed while writing),
             // we set the ready file state. The ready-file indicates that a completely written file
             // is waiting to replace the original file and should block future writings until removed.
@@ -104,7 +118,7 @@ namespace SilentNotes.Workers
 
             // An unfinished writing operation exists (ready file still exists)
             string tempFilePath = GetTempFilePath(filePath);
-            if (FileExistsAndHasValidSize(tempFilePath))
+            if (FileExistsAndHasValidSize(tempFilePath) && PassesContentValidator(tempFilePath))
             {
                 // Critical place, we can simulate an error while replacing the original file with
                 // the new content.
@@ -113,7 +127,7 @@ namespace SilentNotes.Workers
 
                 File.Copy(tempFilePath, filePath, true);
 
-                if (!FileExistsAndHasValidSize(filePath))
+                if (!FileExistsAndHasValidSize(filePath) || !PassesContentValidator(filePath))
                 {
                     // The ready file will still exist, so no data loss
                     throw new UnfinishedAtomicFileWritingException(filePath);
@@ -128,6 +142,21 @@ namespace SilentNotes.Workers
                 // The temporary file is invalid and should never overwrite the intact file.
                 TryDeleteFile(readyFilePath);
                 TryDeleteFile(tempFilePath);
+            }
+        }
+
+        private bool PassesContentValidator(string filePath)
+        {
+            if (ContentValidator == null)
+                return true;
+
+            try
+            {
+                return ContentValidator(filePath);
+            }
+            catch (Exception)
+            {
+                return false;
             }
         }
 

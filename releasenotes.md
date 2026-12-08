@@ -2,6 +2,16 @@
 
 Collected from [GitHub Releases](https://github.com/e34e4/anote/releases).
 
+## Version 1.3.139 (v1.3.139)
+
+Date: 2026-12-08
+
+• Blazor WebView: auto-recover additional BrowserRenderer/LogicalElement DOM desync faults (`No element is currently associated with component`, `There is no browser renderer with ID`, and logical-element edit mismatches) via WebView reload instead of reporting them as Crash emails, with longer reload debounce to absorb late in-flight acks.
+• Android stability: disable Mono concurrent SGen GC worker (`AndroidEnableSGenConcurrent=False`) to prevent native SIGABRT crashes in `SGen worker`.
+• Storage safety: validate XML content (reject NUL bytes / unparseable XML) before atomic replace in `AtomicFileWriter` / `XmlFileService`.
+
+---
+
 ## Version 1.3.138 (v1.3.138)
 
 Date: 2026-12-02

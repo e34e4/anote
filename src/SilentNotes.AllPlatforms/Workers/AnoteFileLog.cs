@@ -431,6 +431,8 @@ namespace SilentNotes.Workers
             // Stabilize volatile counters common in Blazor WebView desync / native crashes.
             core = Regex.Replace(core, @"\brender batch \d+", "render batch #", RegexOptions.IgnoreCase);
             core = Regex.Replace(core, @"\bnext batch should be \d+", "next batch should be #", RegexOptions.IgnoreCase);
+            core = Regex.Replace(core, @"\bwith component \d+", "with component #", RegexOptions.IgnoreCase);
+            core = Regex.Replace(core, @"\brenderer with ID \d+", "renderer with ID #", RegexOptions.IgnoreCase);
             core = Regex.Replace(core, @"\b0x[0-9a-fA-F]+\b", "0x#");
             if (core.Length > 400)
                 core = core.Substring(0, 400);
@@ -440,8 +442,10 @@ namespace SilentNotes.Workers
 
         /// <summary>
         /// True for known recoverable Blazor WebView framework faults that must not email.
-        /// Covers both sleep/resume render-batch ack desync (dotnet/aspnetcore#68674) and
-        /// LogicalElement DOM desync (<c>Cannot read properties of undefined (reading 'Symbol()')</c>)
+        /// Covers sleep/resume render-batch ack desync (dotnet/aspnetcore#68674),
+        /// LogicalElement / BrowserRenderer DOM desync (<c>Cannot read properties of undefined (reading 'Symbol()')</c>,
+        /// <c>No element is currently associated with component N</c>, <c>There is no browser renderer with ID N</c>,
+        /// <c>Not a valid logical element</c>, non-element/non-text child edit mismatches)
         /// in <c>IpcReceiver.OnRenderCompleted</c>.
         /// </summary>
         public static bool IsNonReportableFrameworkNoise(string text)
@@ -452,6 +456,12 @@ namespace SilentNotes.Workers
             return text.IndexOf("unexpected acknowledgement for render batch", StringComparison.OrdinalIgnoreCase) >= 0
                 || text.IndexOf("cannot read properties of undefined (reading 'symbol()')", StringComparison.OrdinalIgnoreCase) >= 0
                 || text.IndexOf("cannot read property 'symbol()' of undefined", StringComparison.OrdinalIgnoreCase) >= 0
+                || text.IndexOf("no element is currently associated with component", StringComparison.OrdinalIgnoreCase) >= 0
+                || text.IndexOf("there is no browser renderer with id", StringComparison.OrdinalIgnoreCase) >= 0
+                || text.IndexOf("not a valid logical element", StringComparison.OrdinalIgnoreCase) >= 0
+                || text.IndexOf("cannot set attribute on non-element child", StringComparison.OrdinalIgnoreCase) >= 0
+                || text.IndexOf("cannot remove attribute from non-element child", StringComparison.OrdinalIgnoreCase) >= 0
+                || text.IndexOf("cannot set text content on non-text child", StringComparison.OrdinalIgnoreCase) >= 0
                 || IsBenignMauiTeardownNoise(text);
         }
 

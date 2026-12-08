@@ -28,8 +28,10 @@ namespace SilentNotes.Services
                 xml = XDocument.Load(filePath);
                 return true;
             }
-            catch (Exception)
+            catch (Exception ex)
             {
+                System.Diagnostics.Debug.WriteLine("[aNote] XmlFileService.TryLoad failed: " + ex);
+                Console.Error.WriteLine("[aNote] XmlFileService.TryLoad failed: " + ex);
                 xml = null;
                 return false;
             }
@@ -47,8 +49,10 @@ namespace SilentNotes.Services
                     });
                 return true;
             }
-            catch (Exception)
+            catch (Exception ex)
             {
+                System.Diagnostics.Debug.WriteLine("[aNote] XmlFileService.TrySerializeAndSave failed: " + ex);
+                Console.Error.WriteLine("[aNote] XmlFileService.TrySerializeAndSave failed: " + ex);
                 return false;
             }
         }
@@ -78,7 +82,42 @@ namespace SilentNotes.Services
 
         private static AtomicFileWriter CreateFileWriter()
         {
-            return new AtomicFileWriter { MinValidFileSize = "</silentnotes>".Length };
+            return new AtomicFileWriter
+            {
+                MinValidFileSize = "</silentnotes>".Length,
+                // Size alone is not enough: a large file of NUL bytes would still destroy a good repo.
+                ContentValidator = IsReadableXmlFile,
+            };
+        }
+
+        /// <summary>
+        /// Returns true when <paramref name="filePath"/> contains parseable XML without NUL bytes.
+        /// Used before an atomic replace so a corrupted temp file cannot overwrite a valid original.
+        /// </summary>
+        private static bool IsReadableXmlFile(string filePath)
+        {
+            if (string.IsNullOrEmpty(filePath) || !File.Exists(filePath))
+                return false;
+
+            // Fast reject: XML 1.0 forbids NUL, and a zeroed middle of the file is a known failure mode.
+            byte[] probe = File.ReadAllBytes(filePath);
+            if (probe.Length == 0)
+                return false;
+            if (Array.IndexOf(probe, (byte)0) >= 0)
+                return false;
+
+            try
+            {
+                using (var stream = new MemoryStream(probe, writable: false))
+                {
+                    XDocument.Load(stream);
+                }
+                return true;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
         }
     }
 }

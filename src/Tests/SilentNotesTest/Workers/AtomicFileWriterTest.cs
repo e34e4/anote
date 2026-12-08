@@ -187,7 +187,8 @@ namespace SilentNotesTest.Workers
 
             var writer = new AtomicFileWriter { MinValidFileSize = 999 };
             var newContent = new byte[] { 88 }; // New content is too small
-            writer.Write(filePath, stream => stream.Write(newContent));
+            Assert.ThrowsException<InvalidOperationException>(
+                () => writer.Write(filePath, stream => stream.Write(newContent)));
 
             byte[] readContent = File.ReadAllBytes(filePath);
             CollectionAssert.AreEqual(oldContent, readContent);
@@ -201,7 +202,8 @@ namespace SilentNotesTest.Workers
             string filePath = GetTestFilePath();
             var newContent = new byte[] { 88 };
             var writer = new AtomicFileWriter { MinValidFileSize = 999 };
-            writer.Write(filePath, stream => stream.Write(newContent));
+            Assert.ThrowsException<InvalidOperationException>(
+                () => writer.Write(filePath, stream => stream.Write(newContent)));
 
             var newerContent = new byte[] { 99 };
             writer = new AtomicFileWriter { MinValidFileSize = 1 };
@@ -209,6 +211,27 @@ namespace SilentNotesTest.Workers
 
             byte[] readContent = File.ReadAllBytes(filePath);
             CollectionAssert.AreEqual(newerContent, readContent);
+            Assert.IsFalse(ReadyFileExists());
+            Assert.IsFalse(TempFileExists());
+        }
+
+        [TestMethod]
+        public void ContentValidatorRejectsInvalidTempFile()
+        {
+            string filePath = GetTestFilePath();
+            var oldContent = Encoding.UTF8.GetBytes("<ok/>");
+            File.WriteAllBytes(filePath, oldContent);
+
+            var writer = new AtomicFileWriter
+            {
+                MinValidFileSize = 1,
+                ContentValidator = path => !File.ReadAllBytes(path).Contains((byte)0),
+            };
+
+            Assert.ThrowsException<InvalidOperationException>(
+                () => writer.Write(filePath, stream => stream.Write(new byte[] { 1, 0, 2 })));
+
+            CollectionAssert.AreEqual(oldContent, File.ReadAllBytes(filePath));
             Assert.IsFalse(ReadyFileExists());
             Assert.IsFalse(TempFileExists());
         }
