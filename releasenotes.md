@@ -2,6 +2,16 @@
 
 Collected from [GitHub Releases](https://github.com/e34e4/anote/releases).
 
+## Version 1.3.140 (v1.3.140)
+
+Date: 2026-12-14
+
+• Diag: coalesce Blazor render-batch UnobservedTaskException floods into one short warning + WebView auto-reload (instead of dozens of multi-KB stack traces in anote.log).
+• Telegram / SOCKS: observe abandoned timeout tasks so "You must connect to Telegram first" and cancelled TcpClient connect probes no longer surface as Crash UnobservedTaskException.
+• Logging: treat unreachable SOCKS upstream as Warn (not Error/email), and stop matching "unreachable" via the accidental "nre" substring.
+
+---
+
 ## Version 1.3.139 (v1.3.139)
 
 Date: 2026-12-08

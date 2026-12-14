@@ -1028,12 +1028,16 @@ namespace SilentNotes.Services
             if (task == null)
                 throw new ArgumentNullException(nameof(task));
 
-            Task completed = await Task.WhenAny(task, Task.Delay(timeout, cancellationToken)).ConfigureAwait(false);
+            using var delayCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            Task delayTask = Task.Delay(timeout, delayCts.Token);
+            Task completed = await Task.WhenAny(task, delayTask).ConfigureAwait(false);
             if (completed != task)
             {
+                ObserveFaultedTask(task);
                 cancellationToken.ThrowIfCancellationRequested();
                 throw new TimeoutException(timeoutMessage);
             }
+            delayCts.Cancel();
             return await task.ConfigureAwait(false);
         }
 
@@ -1046,13 +1050,28 @@ namespace SilentNotes.Services
             if (task == null)
                 throw new ArgumentNullException(nameof(task));
 
-            Task completed = await Task.WhenAny(task, Task.Delay(timeout, cancellationToken)).ConfigureAwait(false);
+            using var delayCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            Task delayTask = Task.Delay(timeout, delayCts.Token);
+            Task completed = await Task.WhenAny(task, delayTask).ConfigureAwait(false);
             if (completed != task)
             {
+                ObserveFaultedTask(task);
                 cancellationToken.ThrowIfCancellationRequested();
                 throw new TimeoutException(timeoutMessage);
             }
+            delayCts.Cancel();
             await task.ConfigureAwait(false);
+        }
+
+        private static void ObserveFaultedTask(Task task)
+        {
+            if (task == null)
+                return;
+            _ = task.ContinueWith(
+                static t => _ = t.Exception,
+                CancellationToken.None,
+                TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+                TaskScheduler.Default);
         }
 
         /// <inheritdoc/>

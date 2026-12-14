@@ -60,7 +60,7 @@ namespace SilentNotes.Platforms
             {
                 if (!AndroidX.WebKit.WebViewFeature.IsFeatureSupported(AndroidX.WebKit.WebViewFeature.ProxyOverride))
                 {
-                    AnoteFileLog.Append("ytdlp", "WebView ProxyOverride not supported on this device");
+                    AnoteFileLog.Warn("YtDlp", "WebView ProxyOverride not supported on this device");
                     tcs.TrySetResult(false);
                     return tcs.Task;
                 }
@@ -75,8 +75,8 @@ namespace SilentNotes.Platforms
 
                     if (!YtDlpUrlHelper.TryProbeSocks5Tcp(ruleHost, rulePort))
                     {
-                        AnoteFileLog.Append(
-                            "ytdlp",
+                        AnoteFileLog.Warn(
+                            "YtDlp",
                             "WebView SOCKS: upstream "
                             + ruleHost + ":" + rulePort
                             + " unreachable (connection refused) — not applying proxy override");
@@ -95,8 +95,8 @@ namespace SilentNotes.Platforms
                             settings.Socks5Password);
                         if (localPort <= 0)
                         {
-                            AnoteFileLog.Append(
-                                "ytdlp",
+                            AnoteFileLog.Warn(
+                                "YtDlp",
                                 "WebView SOCKS: auth proxy needs local forwarder; apply aborted");
                             tcs.TrySetResult(false);
                             return tcs.Task;
@@ -114,8 +114,8 @@ namespace SilentNotes.Platforms
                         .AddProxyRule(rule)
                         .Build();
                     AndroidX.WebKit.ProxyController.Instance.SetProxyOverride(config, executor, listener);
-                    AnoteFileLog.Append(
-                        "ytdlp",
+                    AnoteFileLog.Info(
+                        "YtDlp",
                         "WebView SOCKS override " + rule
                         + (ruleHost == "127.0.0.1"
                             ? " (via local forwarder → " + settings.Socks5Host + ":" + settings.Socks5Port + ")"
@@ -125,7 +125,7 @@ namespace SilentNotes.Platforms
                 {
                     LocalSocks5Forwarder.Stop();
                     AndroidX.WebKit.ProxyController.Instance.ClearProxyOverride(executor, listener);
-                    AnoteFileLog.Append("ytdlp", "WebView SOCKS override cleared");
+                    AnoteFileLog.Info("YtDlp", "WebView SOCKS override cleared");
                 }
             }
             catch (Exception ex)
@@ -141,7 +141,7 @@ namespace SilentNotes.Platforms
         {
             Task finished = await Task.WhenAny(task, Task.Delay(timeoutMs)).ConfigureAwait(false);
             if (finished != task)
-                AnoteFileLog.Append("ytdlp", "WebView SOCKS apply timed out waiting for listener");
+                AnoteFileLog.Warn("YtDlp", "WebView SOCKS apply timed out waiting for listener");
         }
 
         private sealed class ProxyExecutor : Java.Lang.Object, Java.Util.Concurrent.IExecutor

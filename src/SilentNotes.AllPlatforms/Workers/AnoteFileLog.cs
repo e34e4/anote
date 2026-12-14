@@ -1217,14 +1217,14 @@ namespace SilentNotes.Workers
 
             string m = message.ToLowerInvariant();
             if (m.Contains("exception") || m.Contains(" failed") || m.Contains("failure")
-                || m.Contains("error") || m.Contains("crash") || m.Contains("nre")
+                || m.Contains("error") || m.Contains("crash") || Regex.IsMatch(m, @"\bnre\b")
                 || m.StartsWith("fail", StringComparison.Ordinal))
             {
                 return AnoteLogSeverity.Error;
             }
 
             if (m.Contains("warn") || m.Contains("fallback") || m.Contains("denied")
-                || m.Contains("timeout") || m.Contains("missing"))
+                || m.Contains("timeout") || m.Contains("missing") || m.Contains("unreachable"))
             {
                 return AnoteLogSeverity.Warn;
             }

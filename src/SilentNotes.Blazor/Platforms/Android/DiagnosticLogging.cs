@@ -90,16 +90,14 @@ namespace SilentNotes.Platforms
             // render-batch acks. Recover via WebView reload; do not treat as a Crash report.
             if (IsRenderBatchDesync(e.ExceptionObject))
             {
-                global::Android.Util.Log.Warn(Tag, "UnhandledException (render-batch desync, recovering): " + e.ExceptionObject);
-                AnoteFileLog.Warn("Diag", "UnhandledException (render-batch desync, recovering)", e.ExceptionObject as Exception);
-                RequestReloadIfRenderBatchDesync(e.ExceptionObject);
+                HandleRenderBatchDesync("UnhandledException", e.ExceptionObject);
                 return;
             }
 
             if (IsBenignMauiTeardown(e.ExceptionObject))
             {
                 global::Android.Util.Log.Warn(Tag, "UnhandledException (benign MAUI teardown): " + e.ExceptionObject);
-                AnoteFileLog.Warn("Diag", "UnhandledException (benign MAUI teardown)", e.ExceptionObject as Exception);
+                AnoteFileLog.Warn("Diag", "UnhandledException (benign MAUI teardown): " + SummarizeException(e.ExceptionObject));
                 return;
             }
 
@@ -117,16 +115,14 @@ namespace SilentNotes.Platforms
 
             if (IsRenderBatchDesync(e.Exception))
             {
-                global::Android.Util.Log.Warn(Tag, "UnobservedTaskException (render-batch desync, recovering): " + e.Exception);
-                AnoteFileLog.Warn("Diag", "UnobservedTaskException (render-batch desync, recovering)", e.Exception);
-                RequestReloadIfRenderBatchDesync(e.Exception);
+                HandleRenderBatchDesync("UnobservedTaskException", e.Exception);
                 return;
             }
 
             if (IsBenignMauiTeardown(e.Exception) || AnoteFileLog.IsLikelyUnreachableNetworkFailure(e.Exception))
             {
                 global::Android.Util.Log.Warn(Tag, "UnobservedTaskException (benign/network): " + e.Exception);
-                AnoteFileLog.Warn("Diag", "UnobservedTaskException (benign/network)", e.Exception);
+                AnoteFileLog.Warn("Diag", "UnobservedTaskException (benign/network): " + SummarizeException(e.Exception));
                 return;
             }
 
@@ -139,9 +135,7 @@ namespace SilentNotes.Platforms
             if (IsRenderBatchDesync(e.Exception))
             {
                 e.Handled = true;
-                global::Android.Util.Log.Warn(Tag, "AndroidUnhandledException (render-batch desync, recovering): " + e.Exception);
-                AnoteFileLog.Warn("Diag", "AndroidUnhandledException (render-batch desync, recovering)", e.Exception);
-                RequestReloadIfRenderBatchDesync(e.Exception);
+                HandleRenderBatchDesync("AndroidUnhandledException", e.Exception);
                 return;
             }
 
@@ -150,7 +144,7 @@ namespace SilentNotes.Platforms
             {
                 e.Handled = true;
                 global::Android.Util.Log.Warn(Tag, "AndroidUnhandledException (benign MAUI teardown, swallowed): " + e.Exception);
-                AnoteFileLog.Warn("Diag", "AndroidUnhandledException (benign MAUI teardown, swallowed)", e.Exception);
+                AnoteFileLog.Warn("Diag", "AndroidUnhandledException (benign MAUI teardown, swallowed): " + SummarizeException(e.Exception));
                 return;
             }
 
@@ -170,20 +164,53 @@ namespace SilentNotes.Platforms
             return AnoteFileLog.IsBenignMauiTeardownNoise(exceptionOrText?.ToString() ?? string.Empty);
         }
 
-        private static void RequestReloadIfRenderBatchDesync(object exceptionOrText)
+        private static string SummarizeException(object exceptionOrText)
         {
-            if (!IsRenderBatchDesync(exceptionOrText))
-                return;
+            if (exceptionOrText is AggregateException agg)
+            {
+                AggregateException flat = agg.Flatten();
+                Exception inner = flat.InnerExceptions.Count > 0 ? flat.InnerExceptions[0] : flat;
+                return inner.GetType().Name + ": " + inner.Message;
+            }
 
+            if (exceptionOrText is Exception ex)
+                return ex.GetType().Name + ": " + ex.Message;
+
+            string text = exceptionOrText?.ToString() ?? string.Empty;
+            int newline = text.IndexOfAny(new[] { '\r', '\n' });
+            if (newline > 0)
+                text = text.Substring(0, newline);
+            return text.Length > 200 ? text.Substring(0, 200) : text;
+        }
+
+        private static void HandleRenderBatchDesync(string source, object exceptionOrText)
+        {
+            bool shouldRecover;
             lock (ReloadGate)
             {
-                // Debounce the flood of UnobservedTaskException entries for one desync,
-                // including late "There is no browser renderer with ID N" acks from the old renderer
-                // arriving while the WebView is finishing its reload.
+                // Debounce the burst of UnobservedTaskException entries for one desync (often 15-25
+                // queued batch acks finalizing together, plus late "There is no browser renderer
+                // with ID N" acks while the WebView reloads).
                 if ((DateTime.UtcNow - _lastReloadRequestUtc) < TimeSpan.FromSeconds(6))
-                    return;
-                _lastReloadRequestUtc = DateTime.UtcNow;
+                {
+                    shouldRecover = false;
+                }
+                else
+                {
+                    _lastReloadRequestUtc = DateTime.UtcNow;
+                    shouldRecover = true;
+                }
             }
+
+            if (!shouldRecover)
+            {
+                global::Android.Util.Log.Debug(Tag, source + " (render-batch desync, coalesced during reload): " + SummarizeException(exceptionOrText));
+                return;
+            }
+
+            string summary = SummarizeException(exceptionOrText);
+            global::Android.Util.Log.Warn(Tag, source + " (render-batch desync, recovering): " + exceptionOrText);
+            AnoteFileLog.Warn("Diag", source + " (render-batch desync, auto-reloading WebView): " + summary);
 
             Action handler = ReloadRequested;
             if (handler == null)
@@ -192,8 +219,6 @@ namespace SilentNotes.Platforms
                 return;
             }
 
-            global::Android.Util.Log.Warn(Tag, "Render batch desync detected — requesting WebView auto-reload.");
-            AnoteFileLog.Warn("Diag", "Render batch desync — requesting WebView auto-reload");
             try
             {
                 Microsoft.Maui.ApplicationModel.MainThread.BeginInvokeOnMainThread(handler);

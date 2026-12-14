@@ -251,9 +251,8 @@ namespace SilentNotes.Workers
             try
             {
                 using var client = new System.Net.Sockets.TcpClient();
-                var connect = client.ConnectAsync(host.Trim(), port);
-                if (!connect.Wait(timeoutMs))
-                    return false;
+                using var cts = new System.Threading.CancellationTokenSource(timeoutMs);
+                client.ConnectAsync(host.Trim(), port, cts.Token).AsTask().GetAwaiter().GetResult();
                 return client.Connected;
             }
             catch (Exception)
