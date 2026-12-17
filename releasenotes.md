@@ -2,6 +2,16 @@
 
 Collected from [GitHub Releases](https://github.com/e34e4/anote/releases).
 
+## Version 1.3.141 (v1.3.141)
+
+Date: 2026-12-17
+
+• Phone: register aNote as a call-log / missed-call viewer (`vnd.android.cursor.dir/calls`, `vnd.android.cursor.item/calls`, `content://call_log`) so it appears as an option when tapping system missed-call notifications.
+• Phone: handle `SHOW_MISSED_CALLS_NOTIFICATION` when aNote is the default Phone app so missed-call notifications are posted and managed directly by aNote.
+• Phone: tapping a missed-call notification opens the Phone tab directly to Call History and scrolls to / highlights the matching missed call without placing a call.
+
+---
+
 ## Version 1.3.140 (v1.3.140)
 
 Date: 2026-12-14

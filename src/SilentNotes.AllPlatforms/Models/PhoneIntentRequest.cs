@@ -6,14 +6,24 @@
 namespace SilentNotes.Models
 {
     /// <summary>
-    /// Holds a pending dial/phone intent request when aNote is opened via a tel: link or dial intent.
+    /// Holds a pending dial/phone intent request when aNote is opened via a tel: link, dial intent,
+    /// or missed-call / call-log notification.
     /// </summary>
     public class PhoneIntentRequest
     {
         /// <summary>Gets or sets the pending request to be consumed by the main page.</summary>
         public static PhoneIntentRequest Pending { get; set; }
 
-        /// <summary>Gets or sets the phone number to pre-fill in the dialer numpad.</summary>
+        /// <summary>Gets or sets the phone number to pre-fill in the dialer numpad, or match in call history when <see cref="OpenHistory"/> is true.</summary>
         public string PhoneNumber { get; set; }
+
+        /// <summary>Gets or sets a value indicating whether to open the Call History sub-view instead of the numpad.</summary>
+        public bool OpenHistory { get; set; }
+
+        /// <summary>Gets or sets the specific Android CallLog entry ID to scroll to when opening history, if known.</summary>
+        public long? CallLogId { get; set; }
+
+        /// <summary>Gets or sets a value indicating whether to scroll to the latest missed call if no specific ID or number matched.</summary>
+        public bool PreferMissedCall { get; set; }
     }
 }

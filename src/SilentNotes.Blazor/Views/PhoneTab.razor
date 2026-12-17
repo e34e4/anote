@@ -7,6 +7,7 @@
 
 @inject ILanguageService LanguageService
 @inject IMessengerService MessengerService
+@inject IJSRuntime JSRuntime
 
 <style type="text/css">
 	.phone-root {
@@ -669,13 +670,41 @@
 		MessengerService.Register<AfterResumeMessage>(this, (r, m) => InvokeAsync(RefreshAsync));
 		MessengerService.Register<PhoneCallChangedMessage>(this, (r, m) => InvokeAsync(RefreshAsync));
 		if (ViewModel != null)
+		{
+			ViewModel.HistoryIntentReceived += OnHistoryIntentReceived;
 			await ViewModel.InitializeAsync();
+		}
+	}
+
+	protected override async Task OnAfterRenderAsync(bool firstRender)
+	{
+		if (ViewModel != null && ViewModel.IsHistoryView && ViewModel.HasPendingHistoryScroll && !ViewModel.IsEmpty)
+		{
+			long? targetId = ViewModel.ConsumePendingHistoryScrollTargetId();
+			if (targetId.HasValue)
+			{
+				try
+				{
+					await JSRuntime.InvokeVoidAsync(
+						"eval",
+						$"(function(){{ var el = document.getElementById('phone-call-{targetId.Value}'); if(!el) return; el.scrollIntoView({{behavior:'smooth', block:'center'}}); el.style.outline='2px solid #ff5252'; el.style.borderRadius='8px'; setTimeout(function(){{ el.style.outline=''; }}, 1800); }})()");
+				}
+				catch
+				{
+				}
+			}
+		}
+	}
+
+	private void OnHistoryIntentReceived()
+	{
+		_ = InvokeAsync(RefreshAsync);
 	}
 
 	private RenderFragment RenderCallLogRow(CallLogItemViewModel item) => __builder =>
 	{
 		string prefixMask = PhoneViewModel.BuildPrefixMask(item.Number);
-		<div class="phone-log-row" @key="item.Model.Id">
+		<div class="phone-log-row" id="phone-call-@item.Model.Id" @key="item.Model.Id">
 			<MudIcon Icon="@GetDirectionIcon(item.Direction)" Color="@(item.IsMissed ? Color.Error : Color.Secondary)" Size="Size.Small" />
 			<div class="phone-log-main" @onclick="() => ViewModel.FillNumberCommand.Execute(item.Number)">
 				<div class="phone-log-title @(item.IsMissed ? "missed" : null)">
@@ -866,6 +895,8 @@
 
 	public void Dispose()
 	{
+		if (ViewModel != null)
+			ViewModel.HistoryIntentReceived -= OnHistoryIntentReceived;
 		MessengerService.Unregister<AfterResumeMessage>(this);
 		MessengerService.Unregister<PhoneCallChangedMessage>(this);
 	}

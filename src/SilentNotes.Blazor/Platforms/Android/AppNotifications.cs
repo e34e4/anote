@@ -33,6 +33,9 @@ namespace SilentNotes
         /// <summary>Notification id of the media player.</summary>
         public const int MediaNotificationId = 7406;
 
+        /// <summary>Notification id for missed phone calls.</summary>
+        public const int MissedCallNotificationId = 7407;
+
         /// <summary>Stable per-chat notification id so parallel chats do not overwrite each other.</summary>
         public static int TelegramNotificationIdForChat(string chatKey)
         {

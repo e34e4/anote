@@ -28,6 +28,9 @@ namespace SilentNotes
         /// <summary>Channel for incoming and active phone calls.</summary>
         public const string CallChannelId = "anote_call";
 
+        /// <summary>Channel for missed phone call notifications.</summary>
+        public const string MissedCallChannelId = "anote_missed_call";
+
         /// <summary>Channel for Telegram incoming messages.</summary>
         public const string TelegramChannelId = "anote_telegram";
 
@@ -71,6 +74,13 @@ namespace SilentNotes
             callChannel.EnableVibration(true);
             callChannel.LockscreenVisibility = NotificationVisibility.Public;
             manager.CreateNotificationChannel(callChannel);
+
+            var missedCallChannel = new NotificationChannel(MissedCallChannelId, "Missed calls", NotificationImportance.High);
+            missedCallChannel.Description = "Missed phone call notifications";
+            missedCallChannel.EnableVibration(true);
+            missedCallChannel.SetSound(RingtoneManager.GetDefaultUri(RingtoneType.Notification), NotificationAudioAttributes());
+            missedCallChannel.LockscreenVisibility = NotificationVisibility.Public;
+            manager.CreateNotificationChannel(missedCallChannel);
 
             var telegramChannel = new NotificationChannel(TelegramChannelId, "Telegram", NotificationImportance.High);
             telegramChannel.Description = "Incoming Telegram messages";

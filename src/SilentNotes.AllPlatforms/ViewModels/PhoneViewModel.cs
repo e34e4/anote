@@ -47,6 +47,11 @@ namespace SilentNotes.ViewModels
         private PhoneSubView _subView = PhoneSubView.Numpad;
         private bool _hasPermission;
         private bool _permissionRequested;
+        private PhoneIntentRequest _pendingHistoryScroll;
+        private bool _needsReloadBeforeScroll;
+
+        /// <summary>Raised when an external intent asks to open call history and scroll to a call.</summary>
+        public event Action HistoryIntentReceived;
 
         // Blocklist editor fields
         private string _newBlockPattern = string.Empty;
@@ -142,6 +147,11 @@ namespace SilentNotes.ViewModels
             {
                 if (SetProperty(ref _subView, value))
                 {
+                    if (value != PhoneSubView.History)
+                    {
+                        _pendingHistoryScroll = null;
+                        _needsReloadBeforeScroll = false;
+                    }
                     OnPropertyChanged(
                         nameof(IsHistoryView),
                         nameof(IsNumpadView),
@@ -664,6 +674,10 @@ namespace SilentNotes.ViewModels
             {
                 _callLog = new List<CallLogItemViewModel>();
             }
+            finally
+            {
+                _needsReloadBeforeScroll = false;
+            }
 
             OnPropertyChanged(
                 nameof(HasPermission),
@@ -690,11 +704,82 @@ namespace SilentNotes.ViewModels
             OnPropertyChanged(nameof(FilteredCallLog), nameof(RecentCallsPreview));
         }
 
-        /// <summary>Handles a pending dial intent (e.g. tel: link).</summary>
+        /// <summary>Gets a value indicating whether there is a pending call-history scroll request ready to execute.</summary>
+        public bool HasPendingHistoryScroll => _pendingHistoryScroll != null && !_needsReloadBeforeScroll;
+
+        /// <summary>
+        /// Resolves the call log entry ID matching the pending history scroll request and clears it.
+        /// Priority: exact CallLogId -> matching PhoneNumber (preferring missed) -> latest missed call -> first entry.
+        /// </summary>
+        public long? ConsumePendingHistoryScrollTargetId()
+        {
+            PhoneIntentRequest req = _pendingHistoryScroll;
+            if (req == null)
+                return null;
+            _pendingHistoryScroll = null;
+
+            IReadOnlyList<CallLogItemViewModel> items = FilteredCallLog;
+            if (items == null || items.Count == 0)
+                return null;
+
+            if (req.CallLogId.HasValue && req.CallLogId.Value > 0)
+            {
+                CallLogItemViewModel byId = items.FirstOrDefault(c => c.Model.Id == req.CallLogId.Value);
+                if (byId != null)
+                    return byId.Model.Id;
+            }
+
+            if (!string.IsNullOrWhiteSpace(req.PhoneNumber))
+            {
+                string targetNorm = NormalizeDigits(req.PhoneNumber);
+                if (!string.IsNullOrEmpty(targetNorm))
+                {
+                    CallLogItemViewModel byNumberMissed = items.FirstOrDefault(c =>
+                        c.IsMissed && DigitsMatch(NormalizeDigits(c.Model.Number), targetNorm));
+                    if (byNumberMissed != null)
+                        return byNumberMissed.Model.Id;
+
+                    CallLogItemViewModel byNumberAny = items.FirstOrDefault(c =>
+                        DigitsMatch(NormalizeDigits(c.Model.Number), targetNorm));
+                    if (byNumberAny != null)
+                        return byNumberAny.Model.Id;
+                }
+            }
+
+            if (req.PreferMissedCall)
+            {
+                CallLogItemViewModel latestMissed = items.FirstOrDefault(c => c.IsMissed);
+                if (latestMissed != null)
+                    return latestMissed.Model.Id;
+            }
+
+            return items[0].Model.Id;
+        }
+
+        private static bool DigitsMatch(string a, string b)
+        {
+            if (string.IsNullOrEmpty(a) || string.IsNullOrEmpty(b))
+                return false;
+            return a == b || a.EndsWith(b, StringComparison.Ordinal) || b.EndsWith(a, StringComparison.Ordinal);
+        }
+
+        /// <summary>Handles a pending dial intent (e.g. tel: link) or call-history / missed-call intent.</summary>
         public void HandleIntent(PhoneIntentRequest request)
         {
             if (request == null)
                 return;
+
+            if (request.OpenHistory)
+            {
+                if (!string.IsNullOrEmpty(_filter))
+                    Filter = string.Empty;
+                SubView = PhoneSubView.History;
+                _pendingHistoryScroll = request;
+                _needsReloadBeforeScroll = true;
+                OnPropertyChanged(nameof(ActiveCall));
+                HistoryIntentReceived?.Invoke();
+                return;
+            }
 
             if (!string.IsNullOrWhiteSpace(request.PhoneNumber))
             {

@@ -75,6 +75,19 @@ namespace SilentNotes
         new[] { "android.intent.action.DIAL", "android.intent.action.VIEW" },
         Categories = new[] { "android.intent.category.DEFAULT", "android.intent.category.BROWSABLE" },
         DataScheme = "tel")]
+    // Register aNote as a call log / missed call viewer (system missed-call notification tap).
+    [IntentFilter(
+        new[] { "android.intent.action.VIEW" },
+        Categories = new[] { "android.intent.category.DEFAULT", "android.intent.category.BROWSABLE" },
+        DataMimeType = "vnd.android.cursor.dir/calls")]
+    [IntentFilter(
+        new[] { "android.intent.action.VIEW" },
+        Categories = new[] { "android.intent.category.DEFAULT", "android.intent.category.BROWSABLE" },
+        DataMimeType = "vnd.android.cursor.item/calls")]
+    [IntentFilter(
+        new[] { "android.intent.action.VIEW" },
+        Categories = new[] { "android.intent.category.DEFAULT" },
+        DataScheme = "content", DataHost = "call_log")]
     // Register aNote as an audio / video player (system "Open with" chooser).
     [IntentFilter(
         new[] { "android.intent.action.VIEW" },

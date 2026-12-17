@@ -167,7 +167,7 @@ namespace SilentNotes.Platforms
                 if (data == null)
                     return null;
 
-                // Ignore calendar/tel/Telegram intents which also use VIEW.
+                // Ignore calendar/tel/call_log/Telegram intents which also use VIEW.
                 string scheme = data.Scheme ?? string.Empty;
                 if (string.Equals(scheme, "tel", StringComparison.OrdinalIgnoreCase) ||
                     string.Equals(scheme, "sms", StringComparison.OrdinalIgnoreCase) ||
@@ -176,6 +176,8 @@ namespace SilentNotes.Platforms
                     string.Equals(scheme, "mmsto", StringComparison.OrdinalIgnoreCase) ||
                     string.Equals(scheme, "tg", StringComparison.OrdinalIgnoreCase) ||
                     string.Equals(data.Host, "com.android.calendar", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(data.Host, "call_log", StringComparison.OrdinalIgnoreCase) ||
+                    type.EndsWith("/calls", StringComparison.OrdinalIgnoreCase) ||
                     SilentNotes.Workers.TelegramLinkParser.IsTelegramLink(data.ToString()))
                 {
                     return null;
@@ -262,6 +264,8 @@ namespace SilentNotes.Platforms
                     string.Equals(scheme, "mmsto", StringComparison.OrdinalIgnoreCase) ||
                     string.Equals(scheme, "tg", StringComparison.OrdinalIgnoreCase) ||
                     string.Equals(data.Host, "com.android.calendar", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(data.Host, "call_log", StringComparison.OrdinalIgnoreCase) ||
+                    type.EndsWith("/calls", StringComparison.OrdinalIgnoreCase) ||
                     SilentNotes.Workers.TelegramLinkParser.IsTelegramLink(data.ToString()))
                 {
                     return null;
@@ -547,15 +551,14 @@ namespace SilentNotes.Platforms
             Ioc.Instance.GetService<IMessengerService>()?.Send(new TabIntentMessage());
         }
 
+        private const string ExtraPhoneIntentConsumed = "anote_phone_intent_consumed";
+
         private void ConsumePhoneIntent(Intent intent)
         {
             if (intent == null)
                 return;
 
             bool openPhone = intent.GetBooleanExtra(PhoneInCallService.ExtraOpenPhone, false);
-            string action = intent.Action;
-            global::Android.Net.Uri data = intent.Data;
-
             if (openPhone)
             {
                 intent.RemoveExtra(PhoneInCallService.ExtraOpenPhone);
@@ -564,9 +567,85 @@ namespace SilentNotes.Platforms
                 return;
             }
 
+            // Internal request from aNote's missed call notification to open Call History and scroll to the call.
+            bool openCallHistory = intent.GetBooleanExtra(MissedCallReceiver.ExtraOpenCallHistory, false);
+            if (openCallHistory)
+            {
+                long callLogId = intent.GetLongExtra(MissedCallReceiver.ExtraCallLogId, 0);
+                string callNumber = GetStringExtraSafe(intent, MissedCallReceiver.ExtraCallNumber);
+                intent.RemoveExtra(MissedCallReceiver.ExtraOpenCallHistory);
+                intent.RemoveExtra(MissedCallReceiver.ExtraCallLogId);
+                intent.RemoveExtra(MissedCallReceiver.ExtraCallNumber);
+
+                Context context = Ioc.Instance.GetService<IAppContextService>()?.Context;
+                MissedCallReceiver.DismissMissedCallNotification(context);
+
+                PhoneIntentRequest.Pending = new PhoneIntentRequest
+                {
+                    OpenHistory = true,
+                    CallLogId = callLogId > 0 ? callLogId : null,
+                    PhoneNumber = string.IsNullOrWhiteSpace(callNumber) ? null : callNumber,
+                    PreferMissedCall = true,
+                };
+                Ioc.Instance.GetService<IMessengerService>()?.Send(new PhoneIntentMessage());
+                return;
+            }
+
+            if (intent.GetBooleanExtra(ExtraPhoneIntentConsumed, false))
+                return;
+
+            string action = intent.Action;
+            string type = intent.Type ?? string.Empty;
+            global::Android.Net.Uri data = intent.Data;
+
+            // System missed-call / call-log VIEW intent (e.g. vnd.android.cursor.dir/calls,
+            // vnd.android.cursor.item/calls, or content://call_log/calls[/<id>]).
+            bool isCallLogIntent = (action == Intent.ActionView) && (
+                string.Equals(type, "vnd.android.cursor.dir/calls", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(type, "vnd.android.cursor.item/calls", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(data?.Host, "call_log", StringComparison.OrdinalIgnoreCase));
+
+            if (isCallLogIntent)
+            {
+                intent.PutExtra(ExtraPhoneIntentConsumed, true);
+
+                long callLogId = ParseTrailingId(data);
+                string number = GetStringExtraSafe(intent, global::Android.Telecom.TelecomManager.ExtraNotificationPhoneNumber);
+                if (string.IsNullOrWhiteSpace(number))
+                    number = GetStringExtraSafe(intent, Intent.ExtraPhoneNumber);
+                if (string.IsNullOrWhiteSpace(number))
+                    number = GetStringExtraSafe(intent, "number");
+                if (string.IsNullOrWhiteSpace(number))
+                    number = GetStringExtraSafe(intent, "phone_number");
+                if (string.IsNullOrWhiteSpace(number) && data != null)
+                {
+                    try
+                    {
+                        number = data.GetQueryParameter("number") ?? data.GetQueryParameter("phone");
+                    }
+                    catch (Exception)
+                    {
+                    }
+                }
+
+                Context context = Ioc.Instance.GetService<IAppContextService>()?.Context;
+                MissedCallReceiver.DismissMissedCallNotification(context);
+
+                PhoneIntentRequest.Pending = new PhoneIntentRequest
+                {
+                    OpenHistory = true,
+                    CallLogId = callLogId > 0 ? callLogId : null,
+                    PhoneNumber = string.IsNullOrWhiteSpace(number) ? null : number,
+                    PreferMissedCall = true,
+                };
+                Ioc.Instance.GetService<IMessengerService>()?.Send(new PhoneIntentMessage());
+                return;
+            }
+
             if ((action == Intent.ActionDial) ||
                 ((action == Intent.ActionView) && string.Equals(data?.Scheme, "tel", StringComparison.OrdinalIgnoreCase)))
             {
+                intent.PutExtra(ExtraPhoneIntentConsumed, true);
                 string number = data?.SchemeSpecificPart;
                 PhoneIntentRequest.Pending = new PhoneIntentRequest { PhoneNumber = number };
                 Ioc.Instance.GetService<IMessengerService>()?.Send(new PhoneIntentMessage());
@@ -842,6 +921,7 @@ namespace SilentNotes.Platforms
             // not ready yet, or the activity was only resumed without a separate NewIntent delivery.
             try
             {
+                ConsumePhoneIntent(activity?.Intent);
                 ConsumeSmsIntent(activity?.Intent);
                 ConsumeTabIntent(activity?.Intent);
                 ConsumeRouteIntent(activity?.Intent);
@@ -850,6 +930,8 @@ namespace SilentNotes.Platforms
                 // Also dispatch in-process pending requests set by the floating quick menu / SMS popup
                 // in case the OEM reordered the task to front without delivering OnNewIntent.
                 var messenger = Ioc.Instance.GetService<IMessengerService>();
+                if (PhoneIntentRequest.Pending != null)
+                    messenger?.Send(new PhoneIntentMessage());
                 if (SmsIntentRequest.Pending != null)
                     messenger?.Send(new SmsIntentMessage());
                 if (TabIntentRequest.Pending != null)
