@@ -383,7 +383,7 @@
 
 	private void OnViewModelStateChanged()
 	{
-		InvokeAsync(StateHasChanged);
+		BlazorRenderGate.RequestRender(this, () => InvokeAsync(StateHasChanged));
 	}
 
 	private async Task GrantPermissionAsync()
@@ -512,6 +512,7 @@
 
 	public void Dispose()
 	{
+		BlazorRenderGate.Unregister(this);
 		if (ViewModel != null)
 			ViewModel.StateChanged -= OnViewModelStateChanged;
 		MessengerService.Unregister<AfterResumeMessage>(this);

@@ -3,7 +3,7 @@ using System.Linq;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using SilentNotes.Models;
 
-namespace SilentNotesTest.Models
+namespace AnoteTest.Models
 {
     [TestClass]
     public class SettingsModelTest
@@ -51,7 +51,9 @@ namespace SilentNotesTest.Models
             reversed.Reverse();
             model.MainTabOrder = reversed;
 
-            CollectionAssert.AreEqual(reversed, model.GetEffectiveMainTabOrder());
+            CollectionAssert.AreEqual(
+                SettingsModel.PinVoiceTabFirst(new List<int>(reversed)),
+                model.GetEffectiveMainTabOrder());
         }
 
         [TestMethod]
@@ -69,6 +71,51 @@ namespace SilentNotesTest.Models
             List<int> order = SettingsModel.GetDefaultMainTabOrder();
             Assert.AreEqual(MainViewTabCatalog.TabCount, order.Count);
             Assert.AreEqual(MainViewTabCatalog.TabCount, order.Distinct().Count());
+        }
+
+        [TestMethod]
+        public void GetVisibleMainTabOrderExcludesHiddenTabs()
+        {
+            SettingsModel model = new SettingsModel();
+            model.HiddenMainTabs.Add(17); // Telegram
+            model.HiddenMainTabs.Add(13); // Mail
+            model.HiddenMainTabs.Add(18); // RSS
+
+            List<int> visible = model.GetVisibleMainTabOrder();
+            Assert.AreEqual(MainViewTabCatalog.TabCount - 3, visible.Count);
+            Assert.IsFalse(visible.Contains(17));
+            Assert.IsFalse(visible.Contains(13));
+            Assert.IsFalse(visible.Contains(18));
+            Assert.IsTrue(visible.Contains(0));
+            Assert.IsTrue(model.IsMainTabHidden(17));
+            Assert.IsFalse(model.IsMainTabHidden(1));
+        }
+
+        [TestMethod]
+        public void NotesTabCannotBeHidden()
+        {
+            SettingsModel model = new SettingsModel();
+            model.HiddenMainTabs.Add(0);
+
+            Assert.IsFalse(SettingsModel.CanHideMainTab(0));
+            Assert.IsFalse(model.IsMainTabHidden(0));
+            Assert.IsTrue(model.GetVisibleMainTabOrder().Contains(0));
+        }
+
+        [TestMethod]
+        public void HiddenMainTabsPreservesCustomOrderOfVisibleTabs()
+        {
+            SettingsModel model = new SettingsModel();
+            List<int> reversed = SettingsModel.GetDefaultMainTabOrder();
+            reversed.Reverse();
+            model.MainTabOrder = reversed;
+            model.HiddenMainTabs.Add(11); // Dialer
+            model.HiddenMainTabs.Add(20); // Voice
+
+            List<int> expected = model.GetEffectiveMainTabOrder()
+                .Where(tab => tab != 11 && tab != 20)
+                .ToList();
+            CollectionAssert.AreEqual(expected, model.GetVisibleMainTabOrder());
         }
 
         [TestMethod]

@@ -3,7 +3,7 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 using SilentNotes.Crypto;
 using SilentNotes.Workers;
 
-namespace SilentNotesTest.Workers
+namespace AnoteTest.Workers
 {
     [TestClass]
     public class ByteArrayExtensionsTest

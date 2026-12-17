@@ -24,6 +24,11 @@ namespace SilentNotes.Services
         string LastError { get; }
 
         /// <summary>
+        /// Gets the UTC timestamp of the last successful synchronization, or null if not yet synced.
+        /// </summary>
+        System.DateTime? LastSyncUtc { get; }
+
+        /// <summary>
         /// Downloads the remote vault when needed, merges by <c>ModifiedAt</c> when the vault is
         /// unlocked, and uploads the winning ciphertext.
         /// </summary>

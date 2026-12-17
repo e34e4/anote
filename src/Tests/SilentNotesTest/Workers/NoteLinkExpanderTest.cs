@@ -8,7 +8,7 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 using SilentNotes.Models;
 using SilentNotes.Workers;
 
-namespace SilentNotesTest.Workers
+namespace AnoteTest.Workers
 {
     [TestClass]
     public class NoteLinkExpanderTest

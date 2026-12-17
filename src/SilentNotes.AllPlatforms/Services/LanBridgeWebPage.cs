@@ -34,8 +34,10 @@ namespace SilentNotes.Services
   nav button.active { background:var(--accent); border-color:var(--accent); color:#06201d; font-weight:600; }
   main { padding:16px 20px 40px; max-width:900px; margin:0 auto; }
   .toolbar { display:flex; gap:8px; margin-bottom:12px; }
-  input[type=search], textarea { width:100%; padding:10px 12px; border-radius:10px; border:1px solid var(--line); background:var(--panel); color:var(--text); font-size:14px; font-family:inherit; }
+  input[type=search], input[type=password], textarea { width:100%; padding:10px 12px; border-radius:10px; border:1px solid var(--line); background:var(--panel); color:var(--text); font-size:14px; font-family:inherit; }
   textarea { min-height:88px; resize:vertical; }
+  .auth-card { max-width:440px; margin:32px auto 0; }
+  .auth-error { color:#ef9a9a; font-size:13px; margin-top:8px; }
   .card { border:1px solid var(--line); background:var(--panel); border-radius:12px; padding:12px 14px; margin-bottom:10px; }
   .card h3 { margin:0 0 4px; font-size:15px; font-weight:600; }
   .meta { font-size:12px; color:var(--muted); display:flex; gap:8px; flex-wrap:wrap; }
@@ -61,13 +63,27 @@ namespace SilentNotes.Services
 <header>
   <h1>aNote LAN bridge</h1>
   <span class="status"><span id="dot" class="dot"></span><span id="statusText">connecting…</span></span>
+  <button id="logoutBtn" class="action" type="button" hidden>Sign out</button>
 </header>
-<nav>
+<nav id="appNav" hidden>
   <button id="tabNotes" class="active" type="button">Notes</button>
   <button id="tabClip" type="button">Clipboard</button>
 </nav>
 <main>
-  <section id="notesView">
+  <section id="authView" class="card auth-card" hidden>
+    <h3>Sign in to aNote LAN bridge</h3>
+    <p class="meta">Enter the access token displayed in aNote (Settings → LAN bridge).</p>
+    <form id="authForm">
+      <div class="row">
+        <input id="tokenInput" type="password" autocomplete="off" placeholder="Access token" required>
+      </div>
+      <div class="row">
+        <button id="authSubmit" class="action primary" type="submit">Connect</button>
+      </div>
+      <div id="authError" class="auth-error" hidden></div>
+    </form>
+  </section>
+  <section id="notesView" hidden>
     <div class="toolbar"><input id="noteFilter" type="search" placeholder="Filter notes…"></div>
     <div id="notesList"></div>
   </section>
@@ -103,12 +119,13 @@ namespace SilentNotes.Services
 
 <script>
 (function () {
-  const token = new URLSearchParams(location.search).get('token') || '';
-  const withToken = (url) => url + (url.includes('?') ? '&' : '?') + 'token=' + encodeURIComponent(token);
-  const headers = token ? { 'X-Anote-Token': token } : {};
   let notes = [];
   let clipboard = [];
   let currentNoteId = null;
+  let authenticated = false;
+  let activeTab = 'notes';
+  let socket = null;
+  let reconnectTimer = null;
 
   const $ = (id) => document.getElementById(id);
   const esc = (value) => { const d = document.createElement('div'); d.textContent = value == null ? '' : String(value); return d.innerHTML; };
@@ -121,8 +138,41 @@ namespace SilentNotes.Services
     element._timer = setTimeout(() => element.classList.remove('show'), 2200);
   }
 
+  function showAuth(message) {
+    authenticated = false;
+    closeWebSocket();
+    $('authView').hidden = false;
+    $('appNav').hidden = true;
+    $('notesView').hidden = true;
+    $('clipView').hidden = true;
+    $('logoutBtn').hidden = true;
+    setStatus(false, 'sign in required');
+    const err = $('authError');
+    if (message) {
+      err.textContent = message;
+      err.hidden = false;
+    } else {
+      err.hidden = true;
+    }
+    $('tokenInput').focus();
+  }
+
+  function showApp() {
+    authenticated = true;
+    $('authView').hidden = true;
+    $('authError').hidden = true;
+    $('appNav').hidden = false;
+    $('logoutBtn').hidden = false;
+    $('notesView').hidden = activeTab !== 'notes';
+    $('clipView').hidden = activeTab !== 'clip';
+  }
+
   async function api(url, options) {
-    const response = await fetch(withToken(url), Object.assign({ headers }, options || {}));
+    const response = await fetch(url, Object.assign({ credentials: 'same-origin' }, options || {}));
+    if (response.status === 401) {
+      showAuth('Session expired or invalid token.');
+      throw new Error('HTTP 401');
+    }
     if (!response.ok) throw new Error('HTTP ' + response.status);
     return response;
   }
@@ -139,8 +189,11 @@ namespace SilentNotes.Services
       notes = data.items || [];
       renderNotes();
       setStatus(true, notes.length + ' notes · local Wi-Fi');
+      return true;
     } catch (error) {
-      setStatus(false, 'not connected');
+      if (error.message !== 'HTTP 401')
+        setStatus(false, 'not connected');
+      return false;
     }
   }
 
@@ -233,7 +286,7 @@ namespace SilentNotes.Services
     const text = $('clipInput').value;
     if (!text.trim()) { toast('Nothing to send'); return; }
     try {
-      await api('/api/clipboard', { method: 'POST', headers: Object.assign({ 'Content-Type': 'text/plain; charset=utf-8' }, headers), body: text });
+      await api('/api/clipboard', { method: 'POST', headers: { 'Content-Type': 'text/plain; charset=utf-8' }, body: text });
       $('clipInput').value = '';
       toast('Sent to aNote');
       loadClipboard();
@@ -244,19 +297,35 @@ namespace SilentNotes.Services
 
   async function copyFromPhone() {
     try {
-      await api('/api/clipboard', { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json' }, headers), body: JSON.stringify({ text: '' }) });
+      await api('/api/clipboard', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: '' }) });
     } catch (error) { }
     toast('Use the Copy button of an item');
   }
 
+  function closeWebSocket() {
+    clearTimeout(reconnectTimer);
+    reconnectTimer = null;
+    if (socket) {
+      const existing = socket;
+      socket = null;
+      existing.onclose = null;
+      try { existing.close(); } catch (error) { }
+    }
+  }
+
   function connectWebSocket() {
+    if (!authenticated) return;
+    closeWebSocket();
     const scheme = location.protocol === 'https:' ? 'wss' : 'ws';
-    const url = scheme + '://' + location.host + '/ws' + (token ? '?token=' + encodeURIComponent(token) : '');
-    let socket;
+    const url = scheme + '://' + location.host + '/ws';
     try { socket = new WebSocket(url); } catch (error) { return; }
     socket.onopen = () => setStatus(true, 'live · local Wi-Fi');
-    socket.onclose = () => { setStatus(false, 'reconnecting…'); setTimeout(connectWebSocket, 2500); };
-    socket.onerror = () => { try { socket.close(); } catch (error) { } };
+    socket.onclose = () => {
+      if (!authenticated) return;
+      setStatus(false, 'reconnecting…');
+      reconnectTimer = setTimeout(connectWebSocket, 2500);
+    };
+    socket.onerror = () => { try { socket && socket.close(); } catch (error) { } };
     socket.onmessage = (event) => {
       try {
         const message = JSON.parse(event.data);
@@ -265,11 +334,50 @@ namespace SilentNotes.Services
     };
   }
 
+  async function signIn(tokenValue) {
+    const trimmed = (tokenValue || '').trim();
+    if (!trimmed) { showAuth('Please enter the access token.'); return; }
+    try {
+      const response = await fetch('/api/session', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'X-Anote-Token': trimmed }
+      });
+      if (!response.ok) {
+        showAuth('Invalid access token.');
+        return;
+      }
+      $('tokenInput').value = '';
+      showApp();
+      await loadNotes();
+      loadClipboard();
+      connectWebSocket();
+    } catch (error) {
+      showAuth('Could not reach aNote LAN bridge.');
+    }
+  }
+
+  async function signOut() {
+    try {
+      await fetch('/api/logout', { method: 'POST', credentials: 'same-origin' });
+    } catch (error) { }
+    notes = [];
+    clipboard = [];
+    showAuth();
+  }
+
+  $('authForm').addEventListener('submit', (event) => {
+    event.preventDefault();
+    signIn($('tokenInput').value);
+  });
+  $('logoutBtn').addEventListener('click', signOut);
   $('tabNotes').addEventListener('click', () => {
+    activeTab = 'notes';
     $('tabNotes').classList.add('active'); $('tabClip').classList.remove('active');
     $('notesView').hidden = false; $('clipView').hidden = true; loadNotes();
   });
   $('tabClip').addEventListener('click', () => {
+    activeTab = 'clip';
     $('tabClip').classList.add('active'); $('tabNotes').classList.remove('active');
     $('notesView').hidden = true; $('clipView').hidden = false; loadClipboard();
   });
@@ -289,9 +397,19 @@ namespace SilentNotes.Services
   });
   $('dlgDownload').addEventListener('click', () => { if (currentNoteId) downloadNote(currentNoteId); });
 
-  loadNotes();
-  loadClipboard();
-  connectWebSocket();
+  (async function init() {
+    try {
+      const response = await fetch('/api/status', { credentials: 'same-origin' });
+      if (response.ok) {
+        showApp();
+        await loadNotes();
+        loadClipboard();
+        connectWebSocket();
+        return;
+      }
+    } catch (error) { }
+    showAuth();
+  })();
 })();
 </script>
 </body>

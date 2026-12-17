@@ -36,10 +36,20 @@ namespace SilentNotes.Services
         public DateTime? LastFinishedSynchronization { get; private set; }
 
         /// <inheritdoc/>
+        public string LastError { get; private set; }
+
+        /// <inheritdoc/>
         public void UpdateLastFinishedSynchronization()
         {
             System.Diagnostics.Debug.WriteLine("*** SynchronizationState.UpdateLastFinishedSynchronization()");
             LastFinishedSynchronization = DateTime.UtcNow;
+            LastError = null;
+        }
+
+        /// <inheritdoc/>
+        public void SetLastError(string error)
+        {
+            LastError = string.IsNullOrWhiteSpace(error) ? null : error.Trim();
         }
 
         /// <inheritdoc/>

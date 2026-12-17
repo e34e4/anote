@@ -20,5 +20,10 @@ namespace SilentNotes.Models
         /// Gets or sets the stable tab index to activate (see <see cref="MainViewTabCatalog"/>).
         /// </summary>
         public int TabIndex { get; set; }
+
+        /// <summary>
+        /// Gets or sets a value indicating whether the QR tab should start scanning immediately.
+        /// </summary>
+        public bool AutoStartQrScan { get; set; }
     }
 }

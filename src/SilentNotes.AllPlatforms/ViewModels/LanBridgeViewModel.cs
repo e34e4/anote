@@ -132,12 +132,13 @@ namespace SilentNotes.ViewModels
         /// </summary>
         public void Start()
         {
-            SaveSettings();
-
             string token = string.IsNullOrWhiteSpace(AccessToken) ? null : AccessToken.Trim();
             string url = _lanBridgeService.Start(Port <= 0 ? 0 : Port, token, AllowClipboardWrites);
             LastError = _lanBridgeService.LastError;
             IsRunning = _lanBridgeService.IsRunning;
+            if (IsRunning && !string.IsNullOrEmpty(_lanBridgeService.AccessToken))
+                AccessToken = _lanBridgeService.AccessToken;
+            SaveSettings();
             Refresh();
 
             if (IsRunning)
@@ -177,13 +178,12 @@ namespace SilentNotes.ViewModels
         }
 
         /// <summary>
-        /// Creates a short random token for the LAN bridge.
+        /// Creates a random token for the LAN bridge.
         /// </summary>
         /// <returns>Hex encoded random token.</returns>
         public static string CreateToken()
         {
-            byte[] bytes = RandomNumberGenerator.GetBytes(6);
-            return Convert.ToHexString(bytes).ToLowerInvariant();
+            return LanBridgeService.GenerateAccessToken();
         }
 
         private void Refresh()

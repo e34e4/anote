@@ -372,11 +372,32 @@ export function redo() {
     _page.editor.commands.redo();
 }
 
+function collectTextMatches(doc, searchPattern) {
+    var matches = [];
+    if (!searchPattern) return matches;
+
+    var needle = searchPattern.toLowerCase();
+    var needleLen = needle.length;
+    doc.descendants(function (node, pos) {
+        if (!node.isText || !node.text) return;
+        var haystack = node.text.toLowerCase();
+        var startIndex = 0;
+        while (startIndex <= haystack.length - needleLen) {
+            var idx = haystack.indexOf(needle, startIndex);
+            if (idx < 0) break;
+            matches.push({ from: pos + idx, to: pos + idx + needleLen });
+            startIndex = idx + needleLen;
+        }
+    });
+    return matches;
+}
+
 export function search(searchPattern) {
-    if (!IsInitialized()) return;
+    if (!IsInitialized()) return 0;
 
     TiptapHelper.searchAndHighlight(_page.editor, searchPattern);
     TiptapHelper.selectNextWhileTyping(_page.editor);
+    return collectTextMatches(_page.editor.state.doc, searchPattern).length;
 }
 
 export function findNext() {
@@ -389,6 +410,62 @@ export function findPrevious() {
     if (!IsInitialized()) return;
 
     TiptapHelper.selectPrevious(_page.editor);
+}
+
+export function replaceCurrent(searchPattern, replacement) {
+    if (!IsInitialized() || !searchPattern) return { replaced: false, remaining: 0 };
+
+    var editor = _page.editor;
+    var state = editor.state;
+    var sel = state.selection;
+    var rep = replacement == null ? '' : String(replacement);
+    var target = null;
+
+    if (!sel.empty) {
+        var selectedText = state.doc.textBetween(sel.from, sel.to, '');
+        if (selectedText.toLowerCase() === searchPattern.toLowerCase()) {
+            target = { from: sel.from, to: sel.to };
+        }
+    }
+
+    if (!target) {
+        var matches = collectTextMatches(state.doc, searchPattern);
+        if (matches.length === 0) return { replaced: false, remaining: 0 };
+        for (var i = 0; i < matches.length; i++) {
+            if (matches[i].from >= sel.from) {
+                target = matches[i];
+                break;
+            }
+        }
+        if (!target) target = matches[0];
+    }
+
+    var tr = state.tr.insertText(rep, target.from, target.to);
+    editor.view.dispatch(tr);
+    TiptapHelper.searchAndHighlight(editor, searchPattern);
+    var remaining = collectTextMatches(editor.state.doc, searchPattern).length;
+    if (remaining > 0) {
+        TiptapHelper.selectNext(editor);
+    }
+    return { replaced: true, remaining: remaining };
+}
+
+export function replaceAll(searchPattern, replacement) {
+    if (!IsInitialized() || !searchPattern) return 0;
+
+    var editor = _page.editor;
+    var state = editor.state;
+    var rep = replacement == null ? '' : String(replacement);
+    var matches = collectTextMatches(state.doc, searchPattern);
+    if (matches.length === 0) return 0;
+
+    var tr = state.tr;
+    for (var i = matches.length - 1; i >= 0; i--) {
+        tr = tr.insertText(rep, matches[i].from, matches[i].to);
+    }
+    editor.view.dispatch(tr);
+    TiptapHelper.searchAndHighlight(editor, searchPattern);
+    return matches.length;
 }
 
 export function prepareLinkDialog() {

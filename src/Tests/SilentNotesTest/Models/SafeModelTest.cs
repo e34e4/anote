@@ -7,7 +7,7 @@ using SilentNotes.Crypto.KeyDerivation;
 using SilentNotes.Crypto.SymmetricEncryption;
 using SilentNotes.Models;
 
-namespace SilentNotesTest.Models
+namespace AnoteTest.Models
 {
     [TestClass]
     public class SafeModelTest

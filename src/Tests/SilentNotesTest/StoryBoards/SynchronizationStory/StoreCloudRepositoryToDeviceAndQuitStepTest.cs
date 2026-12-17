@@ -6,7 +6,7 @@ using SilentNotes.Services;
 using SilentNotes.Stories;
 using SilentNotes.Stories.SynchronizationStory;
 
-namespace SilentNotesTest.Stories.SynchronizationStory
+namespace AnoteTest.Stories.SynchronizationStory
 {
     [TestClass]
     public class StoreCloudRepositoryToDeviceAndQuitStepTest
@@ -22,11 +22,16 @@ namespace SilentNotesTest.Stories.SynchronizationStory
             };
 
             Mock<IRepositoryStorageService> repositoryStorageService = new Mock<IRepositoryStorageService>();
+            Mock<IClipboardSyncService> clipboardSyncService = new Mock<IClipboardSyncService>();
+            clipboardSyncService
+                .Setup(m => m.MergeAndImport(It.IsAny<IReadOnlyList<ClipboardTransferItemModel>>()))
+                .Returns(Array.Empty<ClipboardTransferItemModel>());
 
             var serviceCollection = new ServiceCollection();
             serviceCollection
                 .AddSingleton<IRepositoryStorageService>(repositoryStorageService.Object)
-                .AddSingleton<ILanguageService>(CommonMocksAndStubs.LanguageService());
+                .AddSingleton<ILanguageService>(CommonMocksAndStubs.LanguageService())
+                .AddSingleton<IClipboardSyncService>(clipboardSyncService.Object);
 
             // Run step
             var step = new StoreCloudRepositoryToDeviceAndQuitStep();

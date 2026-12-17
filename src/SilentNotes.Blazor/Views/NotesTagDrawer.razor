@@ -1,0 +1,162 @@
+@using MudBlazor
+@using SilentNotes.Models
+@using SilentNotes.Services
+@using SilentNotes.ViewModels
+
+@inject ILanguageService LanguageService
+@inject ISvgIconService IconService
+
+@* Sidebar with tags and metadata filters *@
+<MudSwipeArea OnSwipeEnd="OnSwipeDrawer">
+	<MudDrawer @ref="_sideDrawer" Open="@ViewModel.IsDrawerOpen" OpenChanged="OnDrawerOpenChanged" Elevation="1" Variant="DrawerVariant.Responsive" Breakpoint="Breakpoint.Sm" ClipMode="DrawerClipMode.Docked">
+		<MudDrawerHeader Class="d-inline-flex justify-space-between align-start pb-2">
+			<MudStack Row="false" Spacing="1">
+				<h3 class="h-colored">@LanguageService["filter_tags"]</h3>
+				<MudStack Row="true" AlignItems="AlignItems.Center">
+					<MudButton
+						OnClick="OnClearTagFilter"
+						title="@LanguageService["filter_show_all_notes"]"
+						Size="Size.Medium" Color="Color.Primary" Variant="Variant.Filled">
+						@LanguageService["reset"]
+					</MudButton>
+				</MudStack>
+			</MudStack>
+			<MudIconButton OnClick="OnCloseDrawer" Icon="@IconService.GetSvgLink(IconNames.Close)" Size="Size.Small" />
+		</MudDrawerHeader>
+		<MudDivider Class="my-2" />
+		<MudDrawerContainer Style="height: 100%; overflow: auto;">
+			<MudStack Class="px-3 pb-3" Spacing="1">
+				<h3 class="h-colored">@LanguageService["notes_filter_metadata"]</h3>
+				<MudSelect T="string" Value="ViewModel.MetadataFilterStatusSelect" ValueChanged="OnMetadataStatusChanged" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense"
+					Label="@LanguageService["notes_filter_status"]">
+					<MudSelectItem T="string" Value="@NoteMetadata.FilterStatusAny">@LanguageService["notes_filter_any"]</MudSelectItem>
+					<MudSelectItem T="string" Value="@NoteMetadata.StatusTodo">@LanguageService["note_meta_status_todo"]</MudSelectItem>
+					<MudSelectItem T="string" Value="@NoteMetadata.StatusDoing">@LanguageService["note_meta_status_doing"]</MudSelectItem>
+					<MudSelectItem T="string" Value="@NoteMetadata.StatusDone">@LanguageService["note_meta_status_done"]</MudSelectItem>
+					<MudSelectItem T="string" Value="@NoteMetadata.StatusBlocked">@LanguageService["note_meta_status_blocked"]</MudSelectItem>
+				</MudSelect>
+				<MudSelect T="int" Value="ViewModel.MetadataFilterPriority" ValueChanged="OnMetadataPriorityChanged" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense"
+					Label="@LanguageService["notes_filter_priority"]">
+					<MudSelectItem T="int" Value="@NoteMetadata.FilterPriorityAny">@LanguageService["notes_filter_any"]</MudSelectItem>
+					<MudSelectItem T="int" Value="@NoteMetadata.PriorityLow">@LanguageService["note_meta_priority_low"]</MudSelectItem>
+					<MudSelectItem T="int" Value="@NoteMetadata.PriorityNormal">@LanguageService["note_meta_priority_normal"]</MudSelectItem>
+					<MudSelectItem T="int" Value="@NoteMetadata.PriorityHigh">@LanguageService["note_meta_priority_high"]</MudSelectItem>
+					<MudSelectItem T="int" Value="@NoteMetadata.PriorityUrgent">@LanguageService["note_meta_priority_urgent"]</MudSelectItem>
+				</MudSelect>
+				<MudCheckBox T="bool" Value="ViewModel.MetadataFilterOverdueOnly" ValueChanged="OnMetadataOverdueChanged" Color="Color.Primary" Label="@LanguageService["notes_filter_overdue"]" />
+				<MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Primary" OnClick="OnClearMetadataFilters">@LanguageService["reset"]</MudButton>
+			</MudStack>
+			<MudDivider Class="my-2" />
+			<MudTreeView id="tagTree"
+				Items="@TagsRootNode.Children"
+				Color="Color.Tertiary">
+				<ItemTemplate>
+					<MudTreeViewItem
+						Items="@context.Children"
+						Value="@context.Value"
+						Text="@context.Text"
+						OnClick="@(() => OnTagClicked(context))"
+						CanExpand="@context.Expandable"
+						@bind-Expanded="@context.Expanded"
+						Selected="@context.Selected"
+						Icon="@GetTagIcon(context)"
+						IconColor="@GetTagIconColor(context)">
+						<BodyContent Context="bodyContext">
+							<MudText Color="@GetTagIconColor(context)">@context.Text</MudText>
+						</BodyContent>
+					</MudTreeViewItem>
+				</ItemTemplate>
+			</MudTreeView>
+		</MudDrawerContainer>
+	</MudDrawer>
+</MudSwipeArea>
+
+@code {
+	private MudDrawer _sideDrawer;
+
+	[Parameter]
+	public NoteRepositoryViewModel ViewModel { get; set; }
+
+	[Parameter]
+	public MudTreeItemWrapper TagsRootNode { get; set; }
+
+	[Parameter]
+	public EventCallback OnStateChanged { get; set; }
+
+	private async Task OnDrawerOpenChanged(bool open)
+	{
+		ViewModel.IsDrawerOpen = open;
+		await OnStateChanged.InvokeAsync();
+	}
+
+	private async Task OnCloseDrawer()
+	{
+		ViewModel.IsDrawerOpen = false;
+		await OnStateChanged.InvokeAsync();
+	}
+
+	private async Task OnSwipeDrawer(SwipeEventArgs args)
+	{
+		// Close drawer when swiping to the left
+		if ((args.SwipeDirection == SwipeDirection.RightToLeft) && ViewModel.IsDrawerOpen)
+		{
+			ViewModel.IsDrawerOpen = false;
+			await OnStateChanged.InvokeAsync();
+		}
+	}
+
+	private async Task OnClearTagFilter()
+	{
+		ViewModel.ClearTagFilterCommand.Execute(null);
+		await OnStateChanged.InvokeAsync();
+	}
+
+	private async Task OnMetadataStatusChanged(string value)
+	{
+		ViewModel.MetadataFilterStatusSelect = value;
+		await OnStateChanged.InvokeAsync();
+	}
+
+	private async Task OnMetadataPriorityChanged(int value)
+	{
+		ViewModel.MetadataFilterPriority = value;
+		await OnStateChanged.InvokeAsync();
+	}
+
+	private async Task OnMetadataOverdueChanged(bool value)
+	{
+		ViewModel.MetadataFilterOverdueOnly = value;
+		await OnStateChanged.InvokeAsync();
+	}
+
+	private async Task OnClearMetadataFilters()
+	{
+		ViewModel.ClearMetadataFilters();
+		await OnStateChanged.InvokeAsync();
+	}
+
+	private string GetTagIcon(ITreeItemData<ITreeItemViewModel> tagTreeNode)
+	{
+		if (tagTreeNode.Value is NoTagTreeItemViewModel)
+			return IconService.GetSvgLink(IconNames.TagOffOutline);
+
+		return ((MudTreeItemWrapper)tagTreeNode).Parent == TagsRootNode
+			? IconService.GetSvgLink(IconNames.TagOutline)
+			: IconService.GetSvgLink(IconNames.TagPlusOutline, 22);
+	}
+
+	private Color GetTagIconColor(ITreeItemData<ITreeItemViewModel> tagTreeNode)
+	{
+		return ((MudTreeItemWrapper)tagTreeNode).Selected
+			? Color.Tertiary
+			: Color.Default;
+	}
+
+	private async Task OnTagClicked(ITreeItemData<ITreeItemViewModel> tagTreeNode)
+	{
+		MudTreeItemWrapper nodeWrapper = ((MudTreeItemWrapper)tagTreeNode);
+		ViewModel.SelectTagNodeCommand.Execute(nodeWrapper.Value);
+		nodeWrapper.MirrorChildren();
+		await OnStateChanged.InvokeAsync();
+	}
+}

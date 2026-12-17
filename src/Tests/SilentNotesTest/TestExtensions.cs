@@ -1,6 +1,6 @@
 ﻿using System;
 
-namespace SilentNotesTest
+namespace AnoteTest
 {
     /// <summary>
     /// Collection of helper functions for unit tests.

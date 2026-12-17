@@ -35,6 +35,9 @@ namespace SilentNotes.Services
         public string LastError { get; private set; }
 
         /// <inheritdoc/>
+        public DateTime? LastSyncUtc { get; private set; }
+
+        /// <inheritdoc/>
         public bool IsConfigured
         {
             get
@@ -74,7 +77,10 @@ namespace SilentNotes.Services
                     remote = await client.DownloadFileAsync(fileName, credentials);
 
                 if ((local == null || local.Length == 0) && (remote == null || remote.Length == 0))
+                {
+                    LastSyncUtc = DateTime.UtcNow;
                     return PasswordVaultSyncResult.NothingToSync;
+                }
 
                 if (local == null || local.Length == 0)
                 {
@@ -83,17 +89,22 @@ namespace SilentNotes.Services
                         LastError = "Could not write the downloaded vault file.";
                         return PasswordVaultSyncResult.Failed;
                     }
+                    LastSyncUtc = DateTime.UtcNow;
                     return PasswordVaultSyncResult.Success;
                 }
 
                 if (remote == null || remote.Length == 0)
                 {
                     await client.UploadFileAsync(fileName, local, credentials);
+                    LastSyncUtc = DateTime.UtcNow;
                     return PasswordVaultSyncResult.Success;
                 }
 
                 if (ByteArraysEqual(local, remote))
+                {
+                    LastSyncUtc = DateTime.UtcNow;
                     return PasswordVaultSyncResult.Success;
+                }
 
                 // Both sides exist and differ: merge by ModifiedAt when unlocked, otherwise prefer
                 // local (push) so an active device is not overwritten while the vault is locked.
@@ -117,6 +128,7 @@ namespace SilentNotes.Services
                 }
 
                 await client.UploadFileAsync(fileName, winner, credentials);
+                LastSyncUtc = DateTime.UtcNow;
                 AnoteFileLog.Info("Password", "Vault sync succeeded");
                 return PasswordVaultSyncResult.Success;
             }

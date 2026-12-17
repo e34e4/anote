@@ -27,6 +27,11 @@ namespace SilentNotes.Services
         string LastError { get; }
 
         /// <summary>
+        /// Gets the UTC timestamp of the last successful synchronization, or null if not yet synced.
+        /// </summary>
+        DateTime? LastSyncUtc { get; }
+
+        /// <summary>
         /// Downloads the shared bookmarks file, merges it into the bookmark list of the repository
         /// and uploads the merged list back to the shared file.
         /// </summary>

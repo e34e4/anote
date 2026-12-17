@@ -5,7 +5,7 @@ using System;
 using System.Xml.Linq;
 using System.Xml.Serialization;
 
-namespace SilentNotesTest
+namespace AnoteTest
 {
     [TestClass]
     public class KeyValueListTest

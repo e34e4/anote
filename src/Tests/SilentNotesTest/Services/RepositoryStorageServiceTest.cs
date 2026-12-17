@@ -6,7 +6,7 @@ using SilentNotes.Models;
 using SilentNotes.Services;
 using SilentNotes.Workers;
 
-namespace SilentNotesTest.Services
+namespace AnoteTest.Services
 {
     [TestClass]
     public class RepositoryStorageServiceTest
@@ -15,6 +15,8 @@ namespace SilentNotesTest.Services
         public void LoadsSettingsReturnsStoredSettings()
         {
             NoteRepositoryModel storedSettings = new NoteRepositoryModel { Id = new Guid(), Revision = NoteRepositoryModel.NewestSupportedRevision };
+            DailyNoteHelper.EnsureTodayWithoutCalendar(storedSettings, out _);
+            VoiceNoteHelper.EnsureVoiceNote(storedSettings, out _);
             XDocument xml = XmlUtils.SerializeToXmlDocument(storedSettings);
             Mock<IXmlFileService> fileService = new Mock<IXmlFileService>();
             fileService.

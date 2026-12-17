@@ -10,7 +10,7 @@ using SilentNotes.Services;
 using SilentNotes.Workers;
 using VanillaCloudStorageClient;
 
-namespace SilentNotesTest.Services
+namespace AnoteTest.Services
 {
     [TestClass]
     public class SettingsServiceTest

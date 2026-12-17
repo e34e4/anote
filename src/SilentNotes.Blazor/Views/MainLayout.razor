@@ -94,7 +94,7 @@
 	{
 		// Give other services a way to redraw the GUI of the whole app.
 		MessengerService.Register<RedrawMainPageMessage>(
-			this, (recipient, message) => InvokeAsync(StateHasChanged));
+			this, (recipient, message) => BlazorRenderGate.RequestRender(this, () => InvokeAsync(StateHasChanged)));
 
 		// When the application comes to the foreground it owns the focus, which is one of the few
 		// moments a regular application is allowed to read the clipboard.
@@ -277,6 +277,7 @@
 	/// <inheritdoc/>
 	public void Dispose()
 	{
+		BlazorRenderGate.Unregister(this);
 		MessengerService.Unregister<RedrawMainPageMessage>(this);
 		MessengerService.Unregister<AfterResumeMessage>(this);
 		MessengerService.Unregister<TabIntentMessage>(this);

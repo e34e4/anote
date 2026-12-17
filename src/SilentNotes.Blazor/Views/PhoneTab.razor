@@ -16,6 +16,16 @@
 		padding: 8px;
 		color: #ffffff;
 	}
+	.phone-history-list {
+		overflow-y: auto;
+		height: calc(100vh - 320px);
+		min-height: 200px;
+	}
+	.phone-spam-list {
+		overflow-y: auto;
+		height: calc(100vh - 420px);
+		min-height: 200px;
+	}
 	.phone-toolbar {
 		display: flex;
 		align-items: center;
@@ -458,10 +468,11 @@
 			}
 			else
 			{
-				@foreach (var item in ViewModel.FilteredCallLog)
-				{
-					@RenderCallLogRow(item)
-				}
+				<div class="phone-history-list">
+					<Virtualize Items="@(ViewModel.FilteredCallLog as ICollection<CallLogItemViewModel> ?? ViewModel.FilteredCallLog.ToList())" Context="item" ItemSize="68" OverscanCount="6">
+						@RenderCallLogRow(item)
+					</Virtualize>
+				</div>
 			}
 		}
 		else if (ViewModel.IsBlocklistView)
@@ -631,31 +642,32 @@
 			}
 			else
 			{
-				@foreach (PhoneSpamEntryModel entry in ViewModel.FilteredSpamEntries)
-				{
-					<div class="phone-log-row" @key="entry.Number">
-						<span class="@(entry.IsSpam ? "phone-badge-spam" : "phone-badge-safe")">
-							@(entry.IsSpam ? LanguageService["dialer_spam_badge"] : "INFO")
-						</span>
-						<div class="phone-log-main" @onclick="() => SelectSpamEntryForLookup(entry.Number)">
-							<div class="phone-log-title">
-								<span style="font-family: ui-monospace, monospace">+@entry.Number</span>
-								@if (!string.IsNullOrWhiteSpace(entry.Category))
-								{
-									<span class="phone-log-meta">· @entry.Category</span>
-								}
+				<div class="phone-spam-list">
+					<Virtualize Items="@(ViewModel.FilteredSpamEntries as ICollection<PhoneSpamEntryModel> ?? ViewModel.FilteredSpamEntries.ToList())" Context="entry" ItemSize="64" OverscanCount="5">
+						<div class="phone-log-row" @key="entry.Number">
+							<span class="@(entry.IsSpam ? "phone-badge-spam" : "phone-badge-safe")">
+								@(entry.IsSpam ? LanguageService["dialer_spam_badge"] : "INFO")
+							</span>
+							<div class="phone-log-main" @onclick="() => SelectSpamEntryForLookup(entry.Number)">
+								<div class="phone-log-title">
+									<span style="font-family: ui-monospace, monospace">+@entry.Number</span>
+									@if (!string.IsNullOrWhiteSpace(entry.Category))
+									{
+										<span class="phone-log-meta">· @entry.Category</span>
+									}
+								</div>
+								<div class="phone-log-meta">
+									@entry.SummaryText
+								</div>
 							</div>
-							<div class="phone-log-meta">
-								@entry.SummaryText
-							</div>
+							<MudIconButton Icon="@Icons.Material.Filled.Block" Color="Color.Warning" Size="Size.Small"
+								OnClick="() => QuickBlockFromHistory(entry.Number, entry.Category)"
+								title="@LanguageService["dialer_block_number"]" />
+							<MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small"
+								OnClick="() => RemoveSpamEntry(entry)" title="@LanguageService["dialer_delete"]" />
 						</div>
-						<MudIconButton Icon="@Icons.Material.Filled.Block" Color="Color.Warning" Size="Size.Small"
-							OnClick="() => QuickBlockFromHistory(entry.Number, entry.Category)"
-							title="@LanguageService["dialer_block_number"]" />
-						<MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small"
-							OnClick="() => RemoveSpamEntry(entry)" title="@LanguageService["dialer_delete"]" />
-					</div>
-				}
+					</Virtualize>
+				</div>
 			}
 		}
 	}
@@ -667,8 +679,8 @@
 
 	protected override async Task OnInitializedAsync()
 	{
-		MessengerService.Register<AfterResumeMessage>(this, (r, m) => InvokeAsync(RefreshAsync));
-		MessengerService.Register<PhoneCallChangedMessage>(this, (r, m) => InvokeAsync(RefreshAsync));
+		MessengerService.Register<AfterResumeMessage>(this, (r, m) => BlazorRenderGate.RequestRender(this, () => InvokeAsync(RefreshAsync)));
+		MessengerService.Register<PhoneCallChangedMessage>(this, (r, m) => BlazorRenderGate.RequestRender(this, () => InvokeAsync(RefreshAsync)));
 		if (ViewModel != null)
 		{
 			ViewModel.HistoryIntentReceived += OnHistoryIntentReceived;
@@ -698,7 +710,7 @@
 
 	private void OnHistoryIntentReceived()
 	{
-		_ = InvokeAsync(RefreshAsync);
+		BlazorRenderGate.RequestRender(this, () => InvokeAsync(RefreshAsync));
 	}
 
 	private RenderFragment RenderCallLogRow(CallLogItemViewModel item) => __builder =>
@@ -895,6 +907,7 @@
 
 	public void Dispose()
 	{
+		BlazorRenderGate.Unregister(this);
 		if (ViewModel != null)
 			ViewModel.HistoryIntentReceived -= OnHistoryIntentReceived;
 		MessengerService.Unregister<AfterResumeMessage>(this);

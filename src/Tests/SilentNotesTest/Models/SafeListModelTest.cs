@@ -3,7 +3,7 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 using SilentNotes.Models;
 using SilentNotes.Services;
 
-namespace SilentNotesTest.Models
+namespace AnoteTest.Models
 {
     [TestClass]
     public class SafeListModelTest

@@ -3,23 +3,23 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/.
 
+using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Moq;
-using NUnit.Framework;
 using SilentNotes.Services;
 using SilentNotes.Workers;
 
-namespace SilentNotesTest.Workers
+namespace AnoteTest.Workers
 {
-    [TestFixture]
+    [TestClass]
     public class UrlActionHelpersTest
     {
-        [Test]
+        [TestMethod]
         public void ContainsOpenableUrl_FindsHttpLinkInText()
         {
             Assert.IsTrue(UrlActionHelpers.ContainsOpenableUrl("see https://example.com/path today"));
         }
 
-        [Test]
+        [TestMethod]
         public void OpenFirstUrl_OpensFirstLink()
         {
             var browser = new Mock<INativeBrowserService>();
@@ -27,7 +27,7 @@ namespace SilentNotesTest.Workers
             browser.Verify(b => b.OpenWebsite("https://example.com"), Times.Once);
         }
 
-        [Test]
+        [TestMethod]
         public void TryGetFirstOpenableUrl_RejectsNonHttpSchemesInText()
         {
             Assert.IsFalse(UrlActionHelpers.TryGetFirstOpenableUrl("mailto:test@example.com", out _));

@@ -8,7 +8,7 @@ using SilentNotes.Stories;
 using SilentNotes.Stories.SynchronizationStory;
 using VanillaCloudStorageClient;
 
-namespace SilentNotesTest.Stories.SynchronizationStory
+namespace AnoteTest.Stories.SynchronizationStory
 {
     [TestClass]
     public class StoreMergedRepositoryAndQuitStepTest
@@ -28,6 +28,10 @@ namespace SilentNotesTest.Stories.SynchronizationStory
             repositoryStorageService.
                 Setup(m => m.LoadRepositoryOrDefault(out repositoryModel)); // same as from storyBoard
             Mock<ICloudStorageClient> cloudStorageClient = new Mock<ICloudStorageClient>();
+            Mock<IClipboardSyncService> clipboardSyncService = new Mock<IClipboardSyncService>();
+            clipboardSyncService
+                .Setup(m => m.MergeAndImport(It.IsAny<IReadOnlyList<ClipboardTransferItemModel>>()))
+                .Returns(Array.Empty<ClipboardTransferItemModel>());
 
             var serviceCollection = new ServiceCollection();
             serviceCollection
@@ -35,7 +39,8 @@ namespace SilentNotesTest.Stories.SynchronizationStory
                 .AddSingleton<IRepositoryStorageService>(repositoryStorageService.Object)
                 .AddSingleton<ILanguageService>(CommonMocksAndStubs.LanguageService())
                 .AddSingleton<ICryptoRandomService>(CommonMocksAndStubs.CryptoRandomService())
-                .AddSingleton<ICloudStorageClient>(cloudStorageClient.Object);
+                .AddSingleton<ICloudStorageClient>(cloudStorageClient.Object)
+                .AddSingleton<IClipboardSyncService>(clipboardSyncService.Object);
 
             // Run step
             var step = new StoreMergedRepositoryAndQuitStep();
@@ -72,6 +77,10 @@ namespace SilentNotesTest.Stories.SynchronizationStory
             repositoryStorageService.
                 Setup(m => m.LoadRepositoryOrDefault(out repositoryModelLocal));
             Mock<ICloudStorageClient> cloudStorageClient = new Mock<ICloudStorageClient>();
+            Mock<IClipboardSyncService> clipboardSyncService = new Mock<IClipboardSyncService>();
+            clipboardSyncService
+                .Setup(m => m.MergeAndImport(It.IsAny<IReadOnlyList<ClipboardTransferItemModel>>()))
+                .Returns(Array.Empty<ClipboardTransferItemModel>());
 
             var serviceCollection = new ServiceCollection();
             serviceCollection
@@ -79,7 +88,8 @@ namespace SilentNotesTest.Stories.SynchronizationStory
                 .AddSingleton<IRepositoryStorageService>(repositoryStorageService.Object)
                 .AddSingleton<ILanguageService>(CommonMocksAndStubs.LanguageService())
                 .AddSingleton<ICryptoRandomService>(CommonMocksAndStubs.CryptoRandomService())
-                .AddSingleton<ICloudStorageClientFactory>(CommonMocksAndStubs.CloudStorageClientFactory(cloudStorageClient.Object));
+                .AddSingleton<ICloudStorageClientFactory>(CommonMocksAndStubs.CloudStorageClientFactory(cloudStorageClient.Object))
+                .AddSingleton<IClipboardSyncService>(clipboardSyncService.Object);
 
             // Run step
             var step = new StoreMergedRepositoryAndQuitStep();

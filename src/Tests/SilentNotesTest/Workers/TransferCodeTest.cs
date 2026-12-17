@@ -2,7 +2,7 @@
 using SilentNotes;
 using SilentNotes.Workers;
 
-namespace SilentNotesTest.Workers
+namespace AnoteTest.Workers
 {
     [TestClass]
     public class TransferCodeTest

@@ -6,7 +6,7 @@ using SilentNotes.Services;
 using SilentNotes.Stories;
 using SilentNotes.Stories.SynchronizationStory;
 
-namespace SilentNotesTest.Stories.SynchronizationStory
+namespace AnoteTest.Stories.SynchronizationStory
 {
     [TestClass]
     public class StopAndShowRepositoryStepTest

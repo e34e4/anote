@@ -11,7 +11,7 @@ using SilentNotes.Crypto;
 using SilentNotes.Crypto.SymmetricEncryption;
 using SilentNotes.Crypto.KeyDerivation;
 
-namespace SilentNotesTest.ViewModels
+namespace AnoteTest.ViewModels
 {
     [TestClass]
     public class OpenSafeViewModelTest

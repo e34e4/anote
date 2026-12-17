@@ -46,6 +46,7 @@ namespace SilentNotes.Services
         };
 
         private readonly ISettingsService _settingsService;
+        private readonly string _dataDirectory;
         private readonly object _syncRoot = new object();
         private readonly HttpClient _httpClient;
 
@@ -55,8 +56,14 @@ namespace SilentNotes.Services
         private PhoneSpamDatabaseStatus _status;
 
         public PhoneSpamService(ISettingsService settingsService)
+            : this(settingsService, null)
+        {
+        }
+
+        internal PhoneSpamService(ISettingsService settingsService, string dataDirectory)
         {
             _settingsService = settingsService;
+            _dataDirectory = dataDirectory;
             var handler = new HttpClientHandler
             {
                 AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate,
@@ -1699,15 +1706,18 @@ namespace SilentNotes.Services
             }
         }
 
-        private static string GetAppDataDirectoryPath()
+        private string GetAppDataDirectoryPath()
         {
+            if (!string.IsNullOrEmpty(_dataDirectory))
+                return _dataDirectory;
+
             string dir = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
             if (string.IsNullOrEmpty(dir))
                 dir = Path.GetTempPath();
             return dir;
         }
 
-        private static string GetShardDirectoryPath()
+        private string GetShardDirectoryPath()
         {
             return Path.Combine(GetAppDataDirectoryPath(), OcidbShardFolderName);
         }
@@ -1717,7 +1727,7 @@ namespace SilentNotes.Services
             return prefix.Replace("+", "plus_").Replace("/", "_");
         }
 
-        private static int CountCachedShardFiles()
+        private int CountCachedShardFiles()
         {
             try
             {

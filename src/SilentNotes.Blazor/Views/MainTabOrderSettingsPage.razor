@@ -43,13 +43,22 @@
 				{
 					var displayIndex = i;
 					var item = ViewModel.MainTabOrderDisplayItems[displayIndex];
-					<MudPaper Class="px-3 py-2" Elevation="1">
+					<MudPaper Class="px-3 py-2" Elevation="1" Style="@(item.IsVisible ? null : "opacity: 0.55;")">
 						<MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween">
 							<MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
 								<MudText Typo="Typo.h6" Class="mb-0">@item.Emoji</MudText>
 								<MudText>@item.Title</MudText>
+								@if (!item.IsVisible)
+								{
+									<MudText Typo="Typo.caption" Class="mud-text-secondary">(@LanguageService["gui_main_tab_hidden"])</MudText>
+								}
 							</MudStack>
 							<MudStack Row="true" Spacing="0">
+								<MudIconButton Icon="@(item.IsVisible ? Icons.Material.Filled.Visibility : Icons.Material.Filled.VisibilityOff)"
+									Color="@(item.IsVisible ? Color.Inherit : Color.Default)"
+									Disabled="@(!item.CanToggleVisibility)"
+									title="@(!item.CanToggleVisibility ? LanguageService["gui_main_tab_always_visible"] : (item.IsVisible ? LanguageService["gui_main_tab_hide"] : LanguageService["gui_main_tab_show"]))"
+									OnClick="@(() => ViewModel.ToggleMainTabVisibilityCommand.Execute(item.TabIndex))" />
 								<MudIconButton Icon="@Icons.Material.Filled.ArrowUpward" Color="Color.Inherit"
 									Disabled="@(displayIndex == 0)"
 									title="@LanguageService["checklist_move_up"]"

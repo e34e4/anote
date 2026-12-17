@@ -9,7 +9,7 @@ using SilentNotes.Models;
 using SilentNotes.Services;
 using SilentNotes.Workers;
 
-namespace SilentNotesTest.Workers
+namespace AnoteTest.Workers
 {
     [TestClass]
     public class AbroBrowserSettingsServiceTest

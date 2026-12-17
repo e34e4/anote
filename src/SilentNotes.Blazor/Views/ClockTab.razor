@@ -432,7 +432,7 @@
 	protected override async Task OnInitializedAsync()
 	{
 		await ViewModel.InitializeAsync();
-		_timer = new System.Threading.Timer(_ => InvokeAsync(Tick), null, 500, 500);
+		_timer = new System.Threading.Timer(_ => BlazorRenderGate.RequestRender(this, () => InvokeAsync(Tick)), null, 500, 500);
 	}
 
 	private void Tick()
@@ -461,6 +461,7 @@
 	/// <inheritdoc/>
 	public void Dispose()
 	{
+		BlazorRenderGate.Unregister(this);
 		_timer?.Dispose();
 		_timer = null;
 	}

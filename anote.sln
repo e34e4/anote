@@ -9,7 +9,7 @@ Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "VanillaCloudStorageClientTe
 EndProject
 Project("{D954291E-2A0B-460D-934E-DC6B0785DB48}") = "SilentNotes.AllPlatforms", "src\SilentNotes.AllPlatforms\SilentNotes.AllPlatforms.shproj", "{BBFA534E-69FD-4B31-B596-01D7317460D5}"
 EndProject
-Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "SilentNotesTest", "src\Tests\SilentNotesTest\SilentNotesTest.csproj", "{7F3ACBD0-D2E8-494E-8597-540EE89B78ED}"
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "AnoteTest", "src\Tests\SilentNotesTest\AnoteTest.csproj", "{7F3ACBD0-D2E8-494E-8597-540EE89B78ED}"
 EndProject
 Project("{D954291E-2A0B-460D-934E-DC6B0785DB48}") = "VanillaCloudStorageClient", "src\VanillaCloudStorageClient\VanillaCloudStorageClient.shproj", "{206E934E-A44E-4ED1-97F0-1FFFE0718E5E}"
 EndProject

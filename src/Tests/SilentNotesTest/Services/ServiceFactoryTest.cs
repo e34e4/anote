@@ -2,7 +2,7 @@
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using SilentNotes.Services;
 
-namespace SilentNotesTest.Services
+namespace AnoteTest.Services
 {
     [TestClass]
     public class ServiceFactoryTest

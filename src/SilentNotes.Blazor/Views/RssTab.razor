@@ -16,7 +16,8 @@
 	}
 	.rss-list {
 		overflow-y: auto;
-		max-height: calc(100vh - 280px);
+		height: calc(100vh - 300px);
+		min-height: 200px;
 	}
 	.rss-row {
 		padding: 10px 8px;
@@ -281,8 +282,7 @@
 				</div>
 			}
 			<div class="rss-list">
-				@foreach (var article in ViewModel.VisibleArticles)
-				{
+				<Virtualize Items="@(ViewModel.VisibleArticles as ICollection<RssArticleViewModel> ?? ViewModel.VisibleArticles.ToList())" Context="article" ItemSize="92" OverscanCount="5">
 					<div class="rss-row d-flex align-start gap-1 @(ViewModel.IsArticleSelected(article) ? "selected" : null)" @key="article.ItemKey">
 						<MudCheckBox T="bool" Dense="true" Value="@ViewModel.IsArticleSelected(article)"
 							ValueChanged="@((bool _) => ToggleArticleSelection(article))" @onclick:stopPropagation="true" Class="mt-1" />
@@ -309,7 +309,7 @@
 							OnClick="@(() => ViewModel.SaveOfflineCommand.Execute(article))" title="@LanguageService["rss_offline"]" />
 						<AskAiButton Subject="@article.Title" ContextText="@($"{article.Title}\n{article.Link}\n{article.Summary}")" />
 					</div>
-				}
+				</Virtualize>
 
 				@if (ViewModel.CanLoadMore)
 				{
@@ -372,7 +372,7 @@
 
 	private void OnViewModelStateChanged()
 	{
-		InvokeAsync(StateHasChanged);
+		BlazorRenderGate.RequestRender(this, () => InvokeAsync(StateHasChanged));
 	}
 
 	private void ToggleArticleSelection(RssArticleViewModel article)
@@ -446,6 +446,7 @@
 
 	public void Dispose()
 	{
+		BlazorRenderGate.Unregister(this);
 		if (ViewModel != null)
 			ViewModel.StateChanged -= OnViewModelStateChanged;
 	}

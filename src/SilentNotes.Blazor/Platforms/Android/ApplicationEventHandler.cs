@@ -908,6 +908,7 @@ namespace SilentNotes.Platforms
         internal void OnResume(Activity activity)
         {
             System.Diagnostics.Debug.WriteLine("*** ApplicationEventHandler.OnResume() " + GetId(activity));
+            BlazorRenderGate.ResumeAndFlush();
             try
             {
                 AccessibilityServiceWatchdog.EnsureEnabled(activity);
@@ -1001,6 +1002,7 @@ namespace SilentNotes.Platforms
         internal void OnPause(Activity activity)
         {
             System.Diagnostics.Debug.WriteLine("*** ApplicationEventHandler.OnPause() " + GetId(activity));
+            BlazorRenderGate.Pause();
             _lastPauseTime = DateTime.UtcNow;
             var messenger = Ioc.Instance.GetService<IMessengerService>();
             messenger.Send(new StoreUnsavedDataMessage(MessageSender.ApplicationEventHandler));

@@ -22,7 +22,7 @@ namespace SilentNotes
             }
 #endif
             var mainPage = new MainPage();
-            return new Window(mainPage) { Title = "SilentNotes" };
+            return new Window(mainPage) { Title = "aNote" };
         }
     }
 }

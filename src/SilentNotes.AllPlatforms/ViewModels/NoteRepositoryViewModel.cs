@@ -87,6 +87,7 @@ namespace SilentNotes.ViewModels
             // Initialize commands and events
             NewNoteCommand = new RelayCommand(NewNote);
             NewChecklistCommand = new RelayCommand(NewChecklist);
+            NewNoteFromTemplateCommand = new RelayCommand<string>(NewNoteFromTemplate);
             DeleteNoteCommand = new RelayCommand<object>(DeleteNote);
             ClearFilterCommand = new RelayCommand(ClearFilter);
             SynchronizeCommand = new RelayCommand(Synchronize);
@@ -706,6 +707,35 @@ namespace SilentNotes.ViewModels
         private void NewChecklist()
         {
             NewNote(NoteType.Checklist);
+        }
+
+        /// <summary>
+        /// Gets the command which creates a new note pre-populated from a built-in template id.
+        /// </summary>
+        public ICommand NewNoteFromTemplateCommand { get; private set; }
+
+        private void NewNoteFromTemplate(string templateId)
+        {
+            ClearFilter();
+
+            NoteModel noteModel = new NoteModel();
+            noteModel.BackgroundColorHex = _settingsService.LoadSettingsOrDefault().DefaultNoteColorHex;
+            if (!NoteTemplateCatalog.ApplyToNewNote(noteModel, templateId, DateTime.Now))
+                noteModel.NoteType = NoteType.Text;
+
+            var noteViewModel = new NoteViewModelReadOnly(
+                noteModel,
+                _searchableTextConverter,
+                _themeService,
+                _settingsService,
+                _keyService,
+                _noteCryptor,
+                _model.Safes);
+            NoteInsertionMode insertionMode = _settingsService.LoadSettingsOrDefault().DefaultNoteInsertion;
+            int insertionIndex = _model.Notes.IndexToInsertNewNote(insertionMode);
+            _model.Notes.Insert(insertionIndex, noteModel);
+            AllNotes.Insert(insertionIndex, noteViewModel);
+            _navigationService.NavigateTo(noteViewModel.Route);
         }
 
         /// <summary>

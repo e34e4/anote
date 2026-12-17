@@ -18,6 +18,11 @@
 		padding: 8px;
 		color: #ffffff;
 	}
+	.tg-chat-list {
+		overflow-y: auto;
+		height: calc(100vh - 330px);
+		min-height: 200px;
+	}
 	.tg-topbar {
 		display: flex;
 		align-items: center;
@@ -1013,46 +1018,49 @@
 			}
 			else
 			{
-				@foreach (var chat in ViewModel.FilteredChats)
-				{
-					bool selected = ViewModel.IsChatSelected(chat.Id);
-					<div class="tg-chat-row @(selected ? "selected" : null)" @key="@("chat-"+chat.Id)" @onclick="() => OpenChatAsync(chat)">
-						<div class="tg-avatar-col">
-							<div class="tg-avatar @(chat.IsBot ? "bot" : null)">@GetInitial(chat.Title)</div>
-							<input type="checkbox" class="tg-chat-check" checked="@selected"
-								@onclick:stopPropagation="true"
-								@onchange="() => ViewModel.ToggleChatSelection(chat.Id)" />
-						</div>
-						<div class="tg-chat-body">
-							<div class="tg-chat-top">
-								<div class="tg-chat-title-row">
-									<div class="tg-chat-title">@chat.Title @(chat.IsBot ? "· bot" : null)</div>
-									@if (chat.IsPinned)
-									{
-										<span class="tg-pinned-mark" title="@LanguageService["tg_pin"]">pin</span>
-									}
-									@if (chat.IsMuted)
-									{
-										<span class="tg-muted-mark" title="@LanguageService["tg_mute"]">mute</span>
-									}
-									@if (chat.UnreadCount > 0)
-									{
-										<div class="tg-unread">@chat.UnreadCount</div>
-									}
-								</div>
-								<div class="tg-chat-time">@FormatTime(chat.LastMessageAt)</div>
+				<div class="tg-chat-list">
+					<Virtualize Items="@(ViewModel.FilteredChats as ICollection<TelegramChatModel> ?? ViewModel.FilteredChats.ToList())" Context="chat" ItemSize="76" OverscanCount="5">
+						@{
+							bool selected = ViewModel.IsChatSelected(chat.Id);
+						}
+						<div class="tg-chat-row @(selected ? "selected" : null)" @key="@("chat-"+chat.Id)" @onclick="() => OpenChatAsync(chat)">
+							<div class="tg-avatar-col">
+								<div class="tg-avatar @(chat.IsBot ? "bot" : null)">@GetInitial(chat.Title)</div>
+								<input type="checkbox" class="tg-chat-check" checked="@selected"
+									@onclick:stopPropagation="true"
+									@onchange="() => ViewModel.ToggleChatSelection(chat.Id)" />
 							</div>
-							<div class="tg-chat-preview">@chat.LastMessagePreview</div>
-							@if (chat.HasBotApp)
-							{
-								<button class="tg-btn tg-open-app" @onclick:stopPropagation="true" @onclick="() => OpenBotAppAsync(chat)">
-									@(string.IsNullOrWhiteSpace(chat.BotAppLabel) ? LanguageService["tg_open_app"] : chat.BotAppLabel)
-								</button>
-							}
+							<div class="tg-chat-body">
+								<div class="tg-chat-top">
+									<div class="tg-chat-title-row">
+										<div class="tg-chat-title">@chat.Title @(chat.IsBot ? "· bot" : null)</div>
+										@if (chat.IsPinned)
+										{
+											<span class="tg-pinned-mark" title="@LanguageService["tg_pin"]">pin</span>
+										}
+										@if (chat.IsMuted)
+										{
+											<span class="tg-muted-mark" title="@LanguageService["tg_mute"]">mute</span>
+										}
+										@if (chat.UnreadCount > 0)
+										{
+											<div class="tg-unread">@chat.UnreadCount</div>
+										}
+									</div>
+									<div class="tg-chat-time">@FormatTime(chat.LastMessageAt)</div>
+								</div>
+								<div class="tg-chat-preview">@chat.LastMessagePreview</div>
+								@if (chat.HasBotApp)
+								{
+									<button class="tg-btn tg-open-app" @onclick:stopPropagation="true" @onclick="() => OpenBotAppAsync(chat)">
+										@(string.IsNullOrWhiteSpace(chat.BotAppLabel) ? LanguageService["tg_open_app"] : chat.BotAppLabel)
+									</button>
+								}
+							</div>
+							<OpenLinkButton Text="@chat.LastMessagePreview" Title="@LanguageService["note_open_link"]" />
 						</div>
-						<OpenLinkButton Text="@chat.LastMessagePreview" Title="@LanguageService["note_open_link"]" />
-					</div>
-				}
+					</Virtualize>
+				</div>
 			}
 			</div>
 		}
@@ -1088,6 +1096,7 @@
 
 	public void Dispose()
 	{
+		BlazorRenderGate.Unregister(this);
 		if (ViewModel != null)
 			ViewModel.StateChanged -= OnStateChanged;
 		MessengerService.Unregister<AfterResumeMessage>(this);
@@ -1095,7 +1104,7 @@
 
 	private void OnStateChanged()
 	{
-		InvokeAsync(StateHasChanged);
+		BlazorRenderGate.RequestRender(this, () => InvokeAsync(StateHasChanged));
 	}
 
 	private static string GetInitial(string title)

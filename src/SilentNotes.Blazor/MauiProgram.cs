@@ -175,6 +175,7 @@ public static class MauiProgram
             serviceProvider.GetService<IDataProtectionService>(),
             serviceProvider.GetService<ICryptoRandomService>(),
             serviceProvider.GetService<ISettingsService>()));
+        services.AddSingleton<INoteSnapshotService>((serviceProvider) => new NoteSnapshotService());
         services.AddSingleton<AbroAiChatClient>((serviceProvider) => new AbroAiChatClient(
             serviceProvider.GetService<ISettingsService>()));
         services.AddSingleton<IAbroAdBlockService>((serviceProvider) => new AbroAdBlockService());

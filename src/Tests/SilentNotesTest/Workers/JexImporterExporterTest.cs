@@ -9,7 +9,7 @@ using SilentNotes;
 using SilentNotes.Models;
 using SilentNotes.Workers;
 
-namespace SilentNotesTest.Workers
+namespace AnoteTest.Workers
 {
     [TestClass]
     public class JexImporterExporterTest
@@ -19,7 +19,7 @@ namespace SilentNotesTest.Workers
         {
             List<JexFileEntry> jexFileEntries;
             bool success;
-            using (var testDataStream = File.OpenRead(@"TestResources\joplintest.jex"))
+            using (var testDataStream = File.OpenRead(Path.Combine("TestResources", "joplintest.jex")))
             {
                 var jexImporter = new JexImporterExporter(CreateMarkdownConverterMock().Object);
                 success = jexImporter.TryReadFromJexFile(testDataStream, out jexFileEntries);

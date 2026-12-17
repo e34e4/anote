@@ -34,6 +34,9 @@ namespace SilentNotes.Services
         public string LastError { get; private set; }
 
         /// <inheritdoc/>
+        public DateTime? LastSyncUtc { get; private set; }
+
+        /// <inheritdoc/>
         public bool IsConfigured
         {
             get
@@ -91,6 +94,7 @@ namespace SilentNotes.Services
                 WriteLocal(merged);
                 string json = AbroTabsFormat.Serialize(merged);
                 await client.UploadFileAsync(fileName, Encoding.UTF8.GetBytes(json), credentials).ConfigureAwait(false);
+                LastSyncUtc = DateTime.UtcNow;
                 return AbroBrowserSyncResult.Success;
             }
             catch (Exception ex)

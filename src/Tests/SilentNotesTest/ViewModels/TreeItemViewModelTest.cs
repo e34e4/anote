@@ -6,7 +6,7 @@ using System.Threading.Tasks;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using SilentNotes.ViewModels;
 
-namespace SilentNotesTest.ViewModels
+namespace AnoteTest.ViewModels
 {
     [TestClass]
     public class TreeItemViewModelTest

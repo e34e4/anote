@@ -1,7 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>net9.0-windows10.0.19041.0</TargetFramework>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>AnoteTest</AssemblyName>
+    <RootNamespace>AnoteTest</RootNamespace>
 
     <IsPackable>false</IsPackable>
 
@@ -11,19 +13,19 @@
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|AnyCPU'">
-    <OutputPath>..\..\..\bin\SilentNotesTest\</OutputPath>
+    <OutputPath>..\..\..\bin\AnoteTest\</OutputPath>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
-    <OutputPath>..\..\..\bin\SilentNotesTest\</OutputPath>
+    <OutputPath>..\..\..\bin\AnoteTest\</OutputPath>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|AnyCPU'">
-    <OutputPath>..\..\..\bin\SilentNotesTest\</OutputPath>
+    <OutputPath>..\..\..\bin\AnoteTest\</OutputPath>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
-    <OutputPath>..\..\..\bin\SilentNotesTest\</OutputPath>
+    <OutputPath>..\..\..\bin\AnoteTest\</OutputPath>
   </PropertyGroup>
 
   <ItemGroup>

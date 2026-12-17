@@ -5,7 +5,7 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 using SilentNotes.Models;
 using SilentNotes.Services;
 
-namespace SilentNotesTest.Services
+namespace AnoteTest.Services
 {
     [TestClass]
     public class ClipboardHistoryServiceTest

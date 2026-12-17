@@ -10,7 +10,7 @@ using SilentNotes.Services;
 using SilentNotes.ViewModels;
 using Microsoft.Extensions.DependencyInjection;
 
-namespace SilentNotesTest.ViewModels
+namespace AnoteTest.ViewModels
 {
     [TestClass]
     public class RecycleBinViewModelTest

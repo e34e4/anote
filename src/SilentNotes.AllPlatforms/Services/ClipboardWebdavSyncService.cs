@@ -50,6 +50,9 @@ namespace SilentNotes.Services
         public string LastError { get; private set; }
 
         /// <inheritdoc/>
+        public DateTime? LastSyncUtc { get; private set; }
+
+        /// <inheritdoc/>
         public bool IsConfigured
         {
             get
@@ -98,17 +101,23 @@ namespace SilentNotes.Services
             }
         }
 
-        private async Task UploadNowAsync()
+        /// <inheritdoc/>
+        public Task<bool> SyncNowAsync()
+        {
+            return UploadNowAsync();
+        }
+
+        private async Task<bool> UploadNowAsync()
         {
             LastError = null;
             SettingsModel settings = _settingsService.LoadSettingsOrDefault();
             if (!settings.ClipboardWebdavSyncEnabled)
-                return;
+                return false;
 
             if (!ResolveCredentials(out string url, out string username, out string password))
             {
                 LastError = "WebDAV is not configured.";
-                return;
+                return false;
             }
 
             try
@@ -123,10 +132,13 @@ namespace SilentNotes.Services
                     content,
                     username,
                     password).ConfigureAwait(false);
+                LastSyncUtc = DateTime.UtcNow;
+                return true;
             }
             catch (Exception ex)
             {
                 LastError = ex.Message;
+                return false;
             }
         }
 

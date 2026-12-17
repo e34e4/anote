@@ -4,7 +4,7 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 using SilentNotes.Models;
 using SilentNotes.ViewModels;
 
-namespace SilentNotesTest.ViewModels
+namespace AnoteTest.ViewModels
 {
     [TestClass]
     public class ExportViewModelTest

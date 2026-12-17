@@ -3,7 +3,7 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 using SilentNotes.Crypto;
 using SilentNotes.Services;
 
-namespace SilentNotesTest.Crypto
+namespace AnoteTest.Crypto
 {
     [TestClass]
     public class CryptoUtilsTest

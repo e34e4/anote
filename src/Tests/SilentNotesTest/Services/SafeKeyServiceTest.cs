@@ -11,7 +11,7 @@ using SilentNotes.Crypto.SymmetricEncryption;
 using SilentNotes.Models;
 using SilentNotes.Services;
 
-namespace SilentNotesTest.Services
+namespace AnoteTest.Services
 {
     [TestClass]
     public class SafeKeyServiceTest

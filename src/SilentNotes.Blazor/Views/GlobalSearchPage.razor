@@ -1,6 +1,7 @@
 @attribute [Route(RouteNames.GlobalSearch)]
 @inherits PageBase
 
+@using Microsoft.AspNetCore.Components.Web
 @using MudBlazor
 @using SilentNotes.Models
 @using SilentNotes.Services
@@ -16,6 +17,16 @@
 @inject IRssArticleCacheService RssArticleCacheService
 @inject IPasswordVaultService PasswordVaultService
 @inject ISafeKeyService SafeKeyService
+@inject ISettingsService SettingsService
+@inject ILanBridgeService LanBridgeService
+@inject IManualBackupService ManualBackupService
+@inject IFeedbackService FeedbackService
+@inject IDeviceSmsService DeviceSmsService
+@inject IDevicePhoneService DevicePhoneService
+@inject IDeviceCalendarService DeviceCalendarService
+@inject IAbroAiStoreService AbroAiStoreService
+@inject IAbroAiChatLauncher AbroAiChatLauncher
+@inject IJSRuntime JSRuntime
 
 <style type="text/css">
 	.global-search-root {
@@ -27,6 +38,7 @@
 		font-weight: 600;
 		color: var(--mud-palette-primary);
 		margin-top: 14px;
+		margin-bottom: 4px;
 	}
 	.global-search-hit {
 		display: flex;
@@ -48,6 +60,81 @@
 		text-overflow: ellipsis;
 		white-space: nowrap;
 	}
+	.source-chip-bar {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 6px;
+		margin-top: 10px;
+	}
+	.source-chip {
+		display: inline-flex;
+		align-items: center;
+		gap: 4px;
+		padding: 4px 10px;
+		border: 1px solid var(--mud-palette-divider);
+		border-radius: 16px;
+		cursor: pointer;
+		font-size: 0.82rem;
+		user-select: none;
+		transition: background-color 120ms ease, border-color 120ms ease, opacity 120ms ease;
+	}
+	.source-chip:active {
+		background-color: rgba(255, 255, 255, 0.08);
+	}
+	.source-chip-active {
+		border-color: var(--mud-palette-primary);
+		background-color: rgba(var(--mud-palette-primary-rgb), 0.16);
+		color: var(--mud-palette-primary);
+		font-weight: 600;
+	}
+	.source-chip-empty {
+		opacity: 0.5;
+	}
+	.source-chip-count {
+		font-size: 0.75rem;
+		opacity: 0.8;
+	}
+	.palette-tab-grid {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 6px;
+		margin-top: 6px;
+	}
+	.palette-tab-chip {
+		display: inline-flex;
+		align-items: center;
+		gap: 5px;
+		padding: 6px 10px;
+		border: 1px solid var(--mud-palette-divider);
+		border-radius: 18px;
+		cursor: pointer;
+		font-size: 0.88rem;
+		user-select: none;
+	}
+	.palette-tab-chip:active {
+		background-color: rgba(255, 255, 255, 0.08);
+	}
+	.palette-tab-chip.tab-hidden {
+		opacity: 0.65;
+		border-style: dashed;
+	}
+	.palette-action-row {
+		display: flex;
+		align-items: center;
+		gap: 10px;
+		padding: 8px 6px;
+		border-bottom: 1px solid var(--mud-palette-divider);
+		cursor: pointer;
+	}
+	.palette-action-row:active {
+		background-color: rgba(255, 255, 255, 0.06);
+	}
+	.palette-action-emoji {
+		font-size: 1.2rem;
+		width: 26px;
+		text-align: center;
+		flex-shrink: 0;
+	}
 </style>
 
 <MudAppBar Class="flex-none" Fixed="true" Dense="true" WrapContent="false">
@@ -58,46 +145,116 @@
 <MudMainContent>
 	<div class="global-search-root">
 		<MudTextField T="string" Value="@_query" ValueChanged="@OnQueryValueChanged"
+			OnKeyDown="@OnInputKeyDown"
 			Immediate="true" Variant="Variant.Outlined" Margin="Margin.Dense"
 			Adornment="Adornment.Start" AdornmentIcon="@IconService.GetSvgLink(IconNames.Magnify)"
 			Clearable="true" Placeholder="@LanguageService["global_search_placeholder"]"
 			AutoFocus="true" />
 
-		@if (ViewModel.NeedsMoreCharacters)
+		@if (_isBusy || ViewModel.IsSearching)
 		{
-			<MudText Class="mud-text-secondary mt-3">@LanguageService["global_search_hint"]</MudText>
+			<MudProgressLinear Indeterminate="true" Color="Color.Primary" Class="mt-2" />
 		}
-		else if (ViewModel.IsEmpty)
-		{
-			<MudText Class="mud-text-secondary mt-3">@LanguageService["global_search_empty"]</MudText>
-		}
-		else
-		{
-			<MudText Typo="Typo.caption" Class="mud-text-secondary mt-2">@LanguageService.LoadTextFmt("global_search_count", ViewModel.TotalCount)</MudText>
 
-			@foreach (GlobalSearchGroup group in ViewModel.Groups)
-			{
-				<div class="d-flex align-center justify-space-between global-search-group-title">
-					<span>@LanguageService[group.TitleKey] (@group.Hits.Count)</span>
-					<MudButton Size="Size.Small" Color="Color.Primary" Variant="Variant.Text" OnClick="@(() => OpenGroup(group))">
-						@LanguageService["global_search_open_tab"]
-					</MudButton>
+		@if (!ViewModel.IsCommandOnlyMode)
+		{
+			<div class="source-chip-bar" role="group" aria-label="Search sources">
+				<div class="source-chip @(!ViewModel.HasActiveSourceFilter ? "source-chip-active" : null)" @onclick="ClearSourceFilters">
+					<span>@LanguageService["global_search_filter_all"]</span>
+					@if (ViewModel.HasQuery && ViewModel.TotalUnfilteredCount > 0)
+					{
+						<span class="source-chip-count">(@ViewModel.TotalUnfilteredCount)</span>
+					}
 				</div>
-
-				@foreach (GlobalSearchHit hit in group.Hits)
+				@foreach (GlobalSearchSourceChip source in ViewModel.SourceChips)
 				{
-					<div class="global-search-hit" @onclick="() => OpenHit(hit)">
-						<span class="global-search-hit-title">@hit.Title</span>
-						<span class="global-search-hit-detail">@hit.Detail</span>
+					bool dimmed = ViewModel.HasQuery && !ViewModel.IsSearching && source.HitCount == 0 && !source.IsSelected;
+					<div class="source-chip @(source.IsSelected ? "source-chip-active" : null) @(dimmed ? "source-chip-empty" : null)"
+						@onclick="() => ToggleSourceFilter(source.Kind)">
+						<span>@source.Emoji</span>
+						<span>@LanguageService[source.TitleKey]</span>
+						@if (ViewModel.HasQuery && source.HitCount > 0)
+						{
+							<span class="source-chip-count">(@source.HitCount)</span>
+						}
 					</div>
 				}
+			</div>
+		}
+
+		@if (ViewModel.MatchingActions.Count > 0)
+		{
+			<div class="global-search-group-title">@LanguageService["command_palette_actions"]</div>
+			@foreach (CommandPaletteAction action in ViewModel.MatchingActions)
+			{
+				<div class="palette-action-row" @onclick="() => ExecuteActionAsync(action)">
+					<span class="palette-action-emoji">@action.Emoji</span>
+					<div class="d-flex flex-column" style="min-width: 0;">
+						<span class="global-search-hit-title">@action.Title</span>
+						<span class="global-search-hit-detail">@action.Detail</span>
+					</div>
+				</div>
 			}
+		}
+
+		@if (ViewModel.MatchingTabs.Count > 0)
+		{
+			<div class="global-search-group-title">@LanguageService["command_palette_tabs"]</div>
+			<div class="palette-tab-grid">
+				@foreach (CommandPaletteTab tab in ViewModel.MatchingTabs)
+				{
+					<div class="palette-tab-chip @(tab.IsHidden ? "tab-hidden" : null)" @onclick="() => JumpToTab(tab.TabIndex)">
+						<span>@tab.Emoji</span>
+						<span>@tab.Title</span>
+					</div>
+				}
+			</div>
+		}
+
+		@if (!ViewModel.IsCommandOnlyMode)
+		{
+			@if (ViewModel.NeedsMoreCharacters)
+			{
+				<MudText Class="mud-text-secondary mt-3" Typo="Typo.caption">@LanguageService["global_search_hint"]</MudText>
+			}
+			else if (ViewModel.TotalCount > 0)
+			{
+				<MudText Typo="Typo.caption" Class="mud-text-secondary mt-3 d-block">@LanguageService.LoadTextFmt("global_search_count", ViewModel.TotalCount)</MudText>
+
+				@foreach (GlobalSearchGroup group in ViewModel.Groups)
+				{
+					<div class="d-flex align-center justify-space-between global-search-group-title">
+						<span>@LanguageService[group.TitleKey] (@group.Hits.Count)</span>
+						<MudButton Size="Size.Small" Color="Color.Primary" Variant="Variant.Text" OnClick="@(() => OpenGroupAsync(group))">
+							@LanguageService["global_search_open_tab"]
+						</MudButton>
+					</div>
+
+					@foreach (GlobalSearchHit hit in group.Hits)
+					{
+						<div class="global-search-hit" @onclick="() => OpenHitAsync(hit)">
+							<span class="global-search-hit-title">@hit.Title</span>
+							<span class="global-search-hit-detail">@hit.Detail</span>
+						</div>
+					}
+				}
+			}
+			else if (ViewModel.IsEmpty)
+			{
+				<MudText Class="mud-text-secondary mt-3">@LanguageService["global_search_empty"]</MudText>
+			}
+		}
+
+		@if (!ViewModel.IsEmpty && !string.IsNullOrWhiteSpace(_query) && !ViewModel.IsSearching && !ViewModel.HasAnyMatches)
+		{
+			<MudText Class="mud-text-secondary mt-3">@LanguageService["global_search_empty"]</MudText>
 		}
 	</div>
 </MudMainContent>
 
 @code {
 	private string _query = string.Empty;
+	private bool _isBusy;
 
 	[Parameter]
 	public string Query { get; set; }
@@ -112,49 +269,195 @@
 			TelegramService,
 			RssArticleCacheService,
 			PasswordVaultService,
-			SafeKeyService);
+			SafeKeyService,
+			LanguageService,
+			SettingsService,
+			LanBridgeService,
+			DeviceSmsService,
+			DevicePhoneService,
+			DeviceCalendarService,
+			AbroAiStoreService);
+		ViewModel.SearchStateChanged += OnSearchStateChanged;
+	}
 
+	protected override async Task OnInitializedAsync()
+	{
 		if (!string.IsNullOrWhiteSpace(Query))
 		{
 			_query = Query;
-			OnQueryChanged();
+			ViewModel.Query = _query;
+			await ViewModel.SearchAsync();
+			StateHasChanged();
 		}
 	}
 
+	protected override async Task OnAfterRenderAsync(bool firstRender)
+	{
+		if (firstRender)
+		{
+			await KeyboardShortcuts.InitializeAsync(JSRuntime);
+			KeyboardShortcuts.AddShortcut(new SnKeyboardShortcut(SnKey.Escape), () => Navigation.NavigateTo(BackRoute));
+		}
+	}
+
+	protected override ValueTask OnClosingPageAsync()
+	{
+		if (ViewModel != null)
+		{
+			ViewModel.SearchStateChanged -= OnSearchStateChanged;
+			ViewModel.Dispose();
+		}
+		return base.OnClosingPageAsync();
+	}
+
 	private GlobalSearchViewModel ViewModel { get; set; }
-	private CancellationTokenSource _searchCts;
+
+	private void OnSearchStateChanged(object sender, EventArgs args)
+	{
+		_ = InvokeAsync(StateHasChanged);
+	}
 
 	private async Task OnQueryValueChanged(string value)
 	{
 		_query = value;
-		_searchCts?.Cancel();
-		var cts = new CancellationTokenSource();
-		_searchCts = cts;
-		try
+		ViewModel.Query = _query;
+		ViewModel.RefreshCommandPalette();
+		StateHasChanged();
+
+		bool completed = await ViewModel.SearchDebouncedAsync();
+		if (completed)
+			StateHasChanged();
+	}
+
+	private void ToggleSourceFilter(GlobalSearchKind kind)
+	{
+		ViewModel.ToggleSourceFilter(kind);
+		StateHasChanged();
+	}
+
+	private void ClearSourceFilters()
+	{
+		ViewModel.ClearSourceFilters();
+		StateHasChanged();
+	}
+
+	private async Task OnInputKeyDown(KeyboardEventArgs args)
+	{
+		if (!string.Equals(args?.Key, "Enter", StringComparison.Ordinal))
+			return;
+
+		if (ViewModel.MatchingActions.Count > 0)
 		{
-			await Task.Delay(250, cts.Token);
-		}
-		catch (TaskCanceledException)
-		{
+			await ExecuteActionAsync(ViewModel.MatchingActions[0]);
 			return;
 		}
 
-		ViewModel.Query = _query;
-		ViewModel.Search();
-		StateHasChanged();
+		if (ViewModel.MatchingTabs.Count > 0)
+		{
+			JumpToTab(ViewModel.MatchingTabs[0].TabIndex);
+			return;
+		}
+
+		IReadOnlyList<GlobalSearchGroup> groups = ViewModel.Groups;
+		if (groups.Count > 0 && groups[0].Hits.Count > 0)
+		{
+			await OpenHitAsync(groups[0].Hits[0]);
+		}
 	}
 
-	private void OnQueryChanged()
+	private void JumpToTab(int tabIndex)
 	{
-		ViewModel.Query = _query;
-		ViewModel.Search();
-		StateHasChanged();
+		TabIntentRequest.Pending = new TabIntentRequest
+		{
+			TabIndex = tabIndex,
+		};
+		Navigation.NavigateTo(RouteNames.NoteRepository);
 	}
 
-	private void OpenHit(GlobalSearchHit hit)
+	private async Task ExecuteActionAsync(CommandPaletteAction action)
+	{
+		if (action == null || _isBusy)
+			return;
+
+		switch (action.Id)
+		{
+			case CommandPaletteActionId.NewNote:
+			{
+				string route = ViewModel.CreateNewNote(NoteType.Text);
+				if (!string.IsNullOrWhiteSpace(route))
+					Navigation.NavigateTo(route);
+				break;
+			}
+			case CommandPaletteActionId.NewChecklist:
+			{
+				string route = ViewModel.CreateNewNote(NoteType.Checklist);
+				if (!string.IsNullOrWhiteSpace(route))
+					Navigation.NavigateTo(route);
+				break;
+			}
+			case CommandPaletteActionId.DailyJournal:
+			{
+				string route = ViewModel.OpenOrCreateDailyJournal();
+				if (!string.IsNullOrWhiteSpace(route))
+					Navigation.NavigateTo(route);
+				break;
+			}
+			case CommandPaletteActionId.ScanQr:
+			{
+				TabIntentRequest.Pending = new TabIntentRequest
+				{
+					TabIndex = 8,
+					AutoStartQrScan = true,
+				};
+				Navigation.NavigateTo(RouteNames.NoteRepository);
+				break;
+			}
+			case CommandPaletteActionId.ToggleLanBridge:
+			{
+				var lanVm = new LanBridgeViewModel(LanBridgeService, SettingsService, FeedbackService, LanguageService);
+				lanVm.ToggleCommand.Execute(null);
+				ViewModel.RefreshCommandPalette();
+				StateHasChanged();
+				break;
+			}
+			case CommandPaletteActionId.BackupNow:
+			{
+				_isBusy = true;
+				StateHasChanged();
+				try
+				{
+					var backupVm = new BackupViewModel(ManualBackupService, SettingsService, FeedbackService, LanguageService);
+					await backupVm.CreateBackupAsync();
+				}
+				finally
+				{
+					_isBusy = false;
+					StateHasChanged();
+				}
+				break;
+			}
+			case CommandPaletteActionId.TabVisibility:
+				Navigation.NavigateTo(RouteNames.MainTabOrder);
+				break;
+			case CommandPaletteActionId.TextTools:
+				Navigation.NavigateTo(RouteNames.TextTransform);
+				break;
+			case CommandPaletteActionId.Settings:
+				Navigation.NavigateTo(RouteNames.Settings);
+				break;
+		}
+	}
+
+	private async Task OpenHitAsync(GlobalSearchHit hit)
 	{
 		if (hit == null)
 			return;
+
+		if (hit.Kind == GlobalSearchKind.AiHistory && AbroAiChatLauncher?.IsSupported == true)
+		{
+			await AbroAiChatLauncher.OpenConversationHistoryAsync();
+			return;
+		}
 
 		if (!string.IsNullOrWhiteSpace(hit.Route))
 		{
@@ -170,10 +473,16 @@
 		Navigation.NavigateTo(RouteNames.NoteRepository);
 	}
 
-	private void OpenGroup(GlobalSearchGroup group)
+	private async Task OpenGroupAsync(GlobalSearchGroup group)
 	{
 		if (group == null)
 			return;
+
+		if (group.Kind == GlobalSearchKind.AiHistory && AbroAiChatLauncher?.IsSupported == true)
+		{
+			await AbroAiChatLauncher.OpenConversationHistoryAsync();
+			return;
+		}
 
 		SearchIntentRequest.Pending = new SearchIntentRequest
 		{

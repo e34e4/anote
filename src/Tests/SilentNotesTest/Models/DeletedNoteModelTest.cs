@@ -1,7 +1,7 @@
 ﻿using Microsoft.VisualStudio.TestTools.UnitTesting;
 using SilentNotes.Models;
 
-namespace SilentNotesTest.Models
+namespace AnoteTest.Models
 {
     [TestClass]
     public class DeletedNoteModelTest

@@ -7,7 +7,7 @@ using SilentNotes.Crypto.KeyDerivation;
 using SilentNotes.Crypto.SymmetricEncryption;
 using SilentNotes.Services;
 
-namespace SilentNotesTest.Crypto
+namespace AnoteTest.Crypto
 {
     [TestClass]
     public class CryptorTest

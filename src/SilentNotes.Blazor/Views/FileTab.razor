@@ -427,11 +427,12 @@
 
 	private void OnViewModelStateChanged()
 	{
-		InvokeAsync(StateHasChanged);
+		BlazorRenderGate.RequestRender(this, () => InvokeAsync(StateHasChanged));
 	}
 
 	public void Dispose()
 	{
+		BlazorRenderGate.Unregister(this);
 		if (ViewModel != null)
 			ViewModel.StateChanged -= OnViewModelStateChanged;
 	}

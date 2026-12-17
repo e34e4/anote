@@ -7,7 +7,7 @@ using System;
 using System.Globalization;
 using System.Threading;
 
-namespace SilentNotesTest
+namespace AnoteTest
 {
     /// <summary>
     /// Switches between different cultures for testing purposes.

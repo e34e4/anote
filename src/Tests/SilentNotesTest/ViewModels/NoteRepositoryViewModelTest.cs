@@ -10,7 +10,7 @@ using SilentNotes.ViewModels;
 using Microsoft.Extensions.DependencyInjection;
 using SilentNotes;
 
-namespace SilentNotesTest.ViewModels
+namespace AnoteTest.ViewModels
 {
     [TestClass]
     public class NoteRepositoryViewModelTest

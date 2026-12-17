@@ -1,0 +1,264 @@
+@using MudBlazor
+@using SilentNotes.Models
+@using SilentNotes.Services
+@using SilentNotes.ViewModels
+@using SilentNotes.Workers
+
+@inject ILanguageService LanguageService
+@inject ISvgIconService IconService
+@inject INavigationService Navigation
+
+<div id="content" class="px-1 py-2">
+	@if (ViewModel.ViewMode == NotesRepositoryViewMode.Table)
+	{
+		<div class="notes-table-wrap">
+			<MudTable T="NoteViewModelReadOnly" Items="ViewModel.FilteredNotes" Hover="true" Dense="true" Breakpoint="Breakpoint.Sm"
+				RowClass="notes-table-row" RowClassFunc="@((_, _) => "notes-table-row")" OnRowClick="OnNotesTableRowClick">
+				<HeaderContent>
+					<MudTh>@LanguageService["notes_col_title"]</MudTh>
+					<MudTh>@LanguageService["notes_col_status"]</MudTh>
+					<MudTh>@LanguageService["notes_col_priority"]</MudTh>
+					<MudTh>@LanguageService["notes_col_due"]</MudTh>
+				</HeaderContent>
+				<RowTemplate>
+					<MudTd DataLabel="@LanguageService["notes_col_title"]">@context.DisplayTitle</MudTd>
+					<MudTd DataLabel="@LanguageService["notes_col_status"]">@GetStatusLabel(context.Status)</MudTd>
+					<MudTd DataLabel="@LanguageService["notes_col_priority"]">@GetPriorityLabel(context.Priority)</MudTd>
+					<MudTd DataLabel="@LanguageService["notes_col_due"]" Style="@(context.IsDueOverdue ? "color:#f44336" : null)">@FormatDueCell(context)</MudTd>
+				</RowTemplate>
+			</MudTable>
+		</div>
+	}
+	else if (ViewModel.ViewMode == NotesRepositoryViewMode.Board)
+	{
+		<div class="notes-board" id="note-repository">
+			@foreach (var column in _boardColumns)
+			{
+				<div @key="column" class="notes-board-col">
+					<div class="notes-board-col-title">@GetBoardColumnTitle(column)</div>
+					@foreach (var note in GetBoardColumnNotes(column))
+					{
+						<div @key="note.Id" class="notes-board-card mud-elevation-1" data-note="@note.Id" @onclick="() => Navigation.NavigateTo(note.Route)">
+							<div class="notes-board-card-title">@note.DisplayTitle</div>
+							@if (note.Priority > NoteMetadata.PriorityLow || note.DueAt.HasValue)
+							{
+								<div class="notes-board-card-meta">
+									@if (note.Priority > NoteMetadata.PriorityLow)
+									{
+										<span class="note-meta-badge @GetPriorityBadgeClass(note.Priority)">@GetPriorityLabel(note.Priority)</span>
+									}
+									@if (note.DueAt.HasValue)
+									{
+										<span class="note-meta-badge @(note.IsDueOverdue ? "overdue" : "")">@NoteMetadata.FormatDueDate(note.DueAt)</span>
+									}
+								</div>
+							}
+							@if (!note.IsLocked)
+							{
+								<MudMenu Dense="true" AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight" @onclick:stopPropagation="true">
+									<ActivatorContent>
+										<MudIconButton Icon="@Icons.Material.Filled.MoreVert" Size="Size.Small" OnClick="@context.ToggleAsync" Class="notes-board-menu" />
+									</ActivatorContent>
+									<ChildContent>
+										<MudMenuItem Disabled="@(string.IsNullOrEmpty(note.Status))" OnClick="@(() => ViewModel.SetNoteStatus(note.Id, string.Empty))">@LanguageService["note_meta_status_none"]</MudMenuItem>
+										<MudMenuItem OnClick="@(() => ViewModel.SetNoteStatus(note.Id, NoteMetadata.StatusTodo))">@LanguageService["note_meta_status_todo"]</MudMenuItem>
+										<MudMenuItem OnClick="@(() => ViewModel.SetNoteStatus(note.Id, NoteMetadata.StatusDoing))">@LanguageService["note_meta_status_doing"]</MudMenuItem>
+										<MudMenuItem OnClick="@(() => ViewModel.SetNoteStatus(note.Id, NoteMetadata.StatusDone))">@LanguageService["note_meta_status_done"]</MudMenuItem>
+										<MudMenuItem OnClick="@(() => ViewModel.SetNoteStatus(note.Id, NoteMetadata.StatusBlocked))">@LanguageService["note_meta_status_blocked"]</MudMenuItem>
+									</ChildContent>
+								</MudMenu>
+							}
+						</div>
+					}
+				</div>
+			}
+		</div>
+	}
+	else
+	{
+		<ul id="note-repository" class="note-list flex-column flex-sm-row">
+			@foreach (var note in ViewModel.FilteredNotes)
+			{
+				<li @key="note.Id" class="note-item" data-note="@note.Id" @onclick="() => Navigation.NavigateTo(note.Route)">
+					<div class="note-card mud-elevation-3 @note.LightOrDarkClass()" style="background-color:@note.BackgroundColorHex">
+						@if (note.IsLocked)
+						{
+							<div class="note-locked">@IconService.EmbedSvgLink(IconNames.LockOutline)</div>
+						}
+						else
+						{
+							@* prevent drag start with onmousedown:preventDefault *@
+							<div class="note-viewer over-view @note.CssClassNoteType" @onmousedown:preventDefault="true">@((MarkupString)note.GetShortenedUnlockedHtmlContent())</div>
+							@if (note.HasMetadataBadges)
+							{
+								<div class="note-meta-badges">
+									@if (!string.IsNullOrEmpty(note.Status))
+									{
+										<span class="note-meta-badge @GetStatusBadgeClass(note.Status)">@GetStatusLabel(note.Status)</span>
+									}
+									@if (note.Priority > NoteMetadata.PriorityLow)
+									{
+										<span class="note-meta-badge @GetPriorityBadgeClass(note.Priority)">@GetPriorityLabel(note.Priority)</span>
+									}
+									@if (note.DueAt.HasValue)
+									{
+										<span class="note-meta-badge @(note.IsDueOverdue ? "overdue" : "")">@NoteMetadata.FormatDueDate(note.DueAt)</span>
+									}
+								</div>
+							}
+						}
+
+						@if (note.IsPinned)
+						{
+							<div class="pin">@IconService.EmbedSvgLink(IconNames.Pin, 22)</div>
+						}
+						<div class="note-handle note-handle-top @Css.BuildClass(new CssClassIf("bluish-highlighted", note == ViewModel.SelectedOrderNote))" @onmousedown="() => OnSelectOrderNote(note)" @onclick:stopPropagation="true">@IconService.EmbedSvgLink(IconNames.ArrowAll, 22)</div>
+						@if (!note.IsLocked)
+						{
+							@if (UrlActionHelpers.ContainsOpenableUrl(note.UnlockedHtmlContent))
+							{
+								<div class="note-handle note-handle-open-link" @onclick:stopPropagation="true">
+									<OpenLinkButton Text="@note.UnlockedHtmlContent" Title="@LanguageService["note_open_link"]" />
+								</div>
+							}
+							<div class="note-handle note-handle-open-link" @onclick:stopPropagation="true">
+								<AskAiButton Subject="@LanguageService["tab_notes"]" ContextText="@RssFeedParser.StripHtml(note.UnlockedHtmlContent)" />
+							</div>
+							<div class="note-handle note-handle-bottom" @onclick="() => ViewModel.DeleteNoteCommand.Execute(note.Id)" @onclick:stopPropagation="true">@IconService.EmbedSvgLink(IconNames.Delete, 19)</div>
+						}
+						@if (ViewModel.IsAnySafeOpen && !note.IsLocked)
+						{
+							@if (note.IsInSafe)
+							{
+								<div class="note-handle note-handle-inset reddish" @onclick="() => ViewModel.RemoveNoteFromSafe(note.Id)" @onclick:stopPropagation="true">@IconService.EmbedSvgLink(IconNames.Lock, 18)</div>
+							}
+							else
+							{
+								<div class="note-handle note-handle-inset greenish" @onclick="() => ViewModel.AddNoteToSafe(note.Id)" @onclick:stopPropagation="true">@IconService.EmbedSvgLink(IconNames.LockOpenVariant, 18)</div>
+							}
+						}
+					</div>
+				</li>
+			}
+		</ul>
+	}
+</div>
+
+@* The FAB for adding a new note *@
+<MudMenu Class="fab-position" AnchorOrigin="Origin.TopRight" TransformOrigin="Origin.BottomRight" @bind-Open="_isFabMenuOpen">
+	<ActivatorContent>
+		<MudFab Class="mt-4" OnClick="@context.ToggleAsync" Color="Color.Primary" StartIcon="@IconService[IconNames.Plus]" />
+	</ActivatorContent>
+	<ChildContent>
+		<MudNavLink OnClick="() => ViewModel.NewNoteCommand.Execute(null)" Icon="@IconService.GetSvgLink(IconNames.NoteTextOutline)">@LanguageService["note_create_new"]</MudNavLink>
+		<MudNavLink OnClick="() => ViewModel.NewChecklistCommand.Execute(null)" Icon="@IconService.GetSvgLink(IconNames.OrderBoolAscendingVariant)">@LanguageService["checklist_create_new"]</MudNavLink>
+		<MudDivider Class="my-1" />
+		@foreach (NoteTemplateDefinition template in NoteTemplateCatalog.GetAll())
+		{
+			<MudNavLink OnClick="@(() => ViewModel.NewNoteFromTemplateCommand.Execute(template.Id))" Icon="@Icons.Material.Filled.Description">@LanguageService[template.NameKey]</MudNavLink>
+		}
+	</ChildContent>
+</MudMenu>
+
+@code {
+	private bool _isFabMenuOpen;
+
+	[Parameter]
+	public NoteRepositoryViewModel ViewModel { get; set; }
+
+	[Parameter]
+	public EventCallback OnStateChanged { get; set; }
+
+	public bool CloseFabMenuIfOpen()
+	{
+		if (!_isFabMenuOpen)
+			return false;
+		_isFabMenuOpen = false;
+		StateHasChanged();
+		return true;
+	}
+
+	private async Task OnSelectOrderNote(NoteViewModelReadOnly note)
+	{
+		ViewModel.SelectOrderNote(note);
+		await OnStateChanged.InvokeAsync();
+	}
+
+	private static readonly string[] _boardColumns =
+	{
+		NoteMetadata.StatusTodo,
+		NoteMetadata.StatusDoing,
+		NoteMetadata.StatusDone,
+		NoteMetadata.StatusBlocked,
+		string.Empty,
+	};
+
+	private void OnNotesTableRowClick(TableRowClickEventArgs<NoteViewModelReadOnly> args)
+	{
+		if (args?.Item != null)
+			Navigation.NavigateTo(args.Item.Route);
+	}
+
+	private IEnumerable<NoteViewModelReadOnly> GetBoardColumnNotes(string columnKey)
+	{
+		foreach (NoteViewModelReadOnly note in ViewModel.FilteredNotes)
+		{
+			if (NoteMetadata.GetBoardColumnKey(note.Status) == columnKey)
+				yield return note;
+		}
+	}
+
+	private string GetBoardColumnTitle(string columnKey)
+	{
+		if (string.IsNullOrEmpty(columnKey))
+			return LanguageService["notes_board_no_status"];
+		return GetStatusLabel(columnKey);
+	}
+
+	private string GetStatusLabel(string status)
+	{
+		status = NoteMetadata.NormalizeStatus(status);
+		return status switch
+		{
+			NoteMetadata.StatusTodo => LanguageService["note_meta_status_todo"],
+			NoteMetadata.StatusDoing => LanguageService["note_meta_status_doing"],
+			NoteMetadata.StatusDone => LanguageService["note_meta_status_done"],
+			NoteMetadata.StatusBlocked => LanguageService["note_meta_status_blocked"],
+			_ => string.Empty,
+		};
+	}
+
+	private string GetPriorityLabel(int priority)
+	{
+		return priority switch
+		{
+			NoteMetadata.PriorityLow => LanguageService["note_meta_priority_low"],
+			NoteMetadata.PriorityNormal => LanguageService["note_meta_priority_normal"],
+			NoteMetadata.PriorityHigh => LanguageService["note_meta_priority_high"],
+			NoteMetadata.PriorityUrgent => LanguageService["note_meta_priority_urgent"],
+			_ => string.Empty,
+		};
+	}
+
+	private static string GetStatusBadgeClass(string status)
+	{
+		status = NoteMetadata.NormalizeStatus(status);
+		return status == NoteMetadata.StatusDone ? "status-done" : string.Empty;
+	}
+
+	private static string GetPriorityBadgeClass(int priority)
+	{
+		if (priority >= NoteMetadata.PriorityUrgent)
+			return "priority-urgent";
+		if (priority >= NoteMetadata.PriorityHigh)
+			return "priority-high";
+		return string.Empty;
+	}
+
+	private static string FormatDueCell(NoteViewModelReadOnly note)
+	{
+		if (!note.DueAt.HasValue)
+			return string.Empty;
+		return NoteMetadata.FormatDueDate(note.DueAt);
+	}
+}

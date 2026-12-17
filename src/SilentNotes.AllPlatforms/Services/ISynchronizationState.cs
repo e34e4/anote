@@ -29,9 +29,19 @@ namespace SilentNotes.Services
         DateTime? LastFinishedSynchronization { get; }
 
         /// <summary>
-        /// Sets the current timestamp to <see cref="LastFinishedSynchronization"/>.
+        /// Gets the last recorded synchronization error message, or null when the last attempt succeeded.
+        /// </summary>
+        string LastError { get; }
+
+        /// <summary>
+        /// Sets the current timestamp to <see cref="LastFinishedSynchronization"/> and clears <see cref="LastError"/>.
         /// </summary>
         void UpdateLastFinishedSynchronization();
+
+        /// <summary>
+        /// Records a synchronization error message for display in the sync status dashboard.
+        /// </summary>
+        void SetLastError(string error);
 
         /// <summary>
         /// Sets <see cref="IsSynchronizationRunning"/>> to true, if there is not another

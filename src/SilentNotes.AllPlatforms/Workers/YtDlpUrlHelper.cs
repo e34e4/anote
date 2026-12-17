@@ -34,12 +34,16 @@ namespace SilentNotes.Workers
             @"[?&]z=(?:video|clip)(?<id>-?\d+_\d+)",
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
-        private static readonly Regex SourceSrcRegex = new Regex(
-            @"<source\s+[^>]*src\s*=\s*""(?<url>[^""]+)""[^>]*(?:type\s*=\s*""(?<type>[^""]+)"")?",
+        private static readonly Regex SourceTagRegex = new Regex(
+            @"<source\b(?<attrs>[^>]*)>",
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
-        private static readonly Regex SourceTypeFirstRegex = new Regex(
-            @"<source\s+[^>]*type\s*=\s*""(?<type>[^""]+)""[^>]*src\s*=\s*""(?<url>[^""]+)""",
+        private static readonly Regex SrcAttrRegex = new Regex(
+            @"\bsrc\s*=\s*""(?<url>[^""]+)""",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
+
+        private static readonly Regex TypeAttrRegex = new Regex(
+            @"\btype\s*=\s*""(?<type>[^""]+)""",
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
         private static readonly Regex RedditCommentsIdRegex = new Regex(
@@ -409,10 +413,15 @@ namespace SilentNotes.Workers
                 }
             }
 
-            foreach (Match m in SourceTypeFirstRegex.Matches(decoded))
-                Consider(m.Groups["url"].Value, m.Groups["type"].Value);
-            foreach (Match m in SourceSrcRegex.Matches(decoded))
-                Consider(m.Groups["url"].Value, m.Groups["type"].Value);
+            foreach (Match m in SourceTagRegex.Matches(decoded))
+            {
+                string attrs = m.Groups["attrs"].Value;
+                Match srcMatch = SrcAttrRegex.Match(attrs);
+                if (!srcMatch.Success)
+                    continue;
+                Match typeMatch = TypeAttrRegex.Match(attrs);
+                Consider(srcMatch.Groups["url"].Value, typeMatch.Success ? typeMatch.Groups["type"].Value : null);
+            }
 
             if (bestMp4 == null && bestHls == null)
             {

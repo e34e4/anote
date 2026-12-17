@@ -16,6 +16,11 @@
 		padding: 8px;
 		color: #ffffff;
 	}
+	.mail-list {
+		overflow-y: auto;
+		height: calc(100vh - 340px);
+		min-height: 200px;
+	}
 	.mail-topbar {
 		display: flex;
 		align-items: center;
@@ -403,38 +408,39 @@
 		}
 		else
 		{
-			@foreach (var item in ViewModel.FilteredMessages)
-			{
-				<div class="mail-row @(!item.Model.IsRead ? "unread" : null) @(ViewModel.IsMessageSelected(item) ? "selected" : null)" @key="item.Model.Id">
-					<MudCheckBox T="bool" Dense="true" Value="@ViewModel.IsMessageSelected(item)"
-						ValueChanged="@((bool _) => ToggleMessageSelection(item))" @onclick:stopPropagation="true" />
-					<div class="mail-avatar" @onclick="() => ViewModel.SelectMessage(item)">@item.AvatarInitial</div>
+			<div class="mail-list">
+				<Virtualize Items="@(ViewModel.FilteredMessages as ICollection<MailMessageItemViewModel> ?? ViewModel.FilteredMessages.ToList())" Context="item" ItemSize="86" OverscanCount="5">
+					<div class="mail-row @(!item.Model.IsRead ? "unread" : null) @(ViewModel.IsMessageSelected(item) ? "selected" : null)" @key="item.Model.Id">
+						<MudCheckBox T="bool" Dense="true" Value="@ViewModel.IsMessageSelected(item)"
+							ValueChanged="@((bool _) => ToggleMessageSelection(item))" @onclick:stopPropagation="true" />
+						<div class="mail-avatar" @onclick="() => ViewModel.SelectMessage(item)">@item.AvatarInitial</div>
 
-					<div class="mail-row-body" @onclick="() => ViewModel.SelectMessage(item)">
-						<div class="mail-row-top">
-							<span class="mail-sender">@item.SenderDisplay</span>
-							<span class="mail-date">@item.DateShortText</span>
+						<div class="mail-row-body" @onclick="() => ViewModel.SelectMessage(item)">
+							<div class="mail-row-top">
+								<span class="mail-sender">@item.SenderDisplay</span>
+								<span class="mail-date">@item.DateShortText</span>
+							</div>
+							<div class="mail-subject">
+								@if (item.HasAttachments)
+								{
+									<span>📎 </span>
+								}
+								@item.SubjectDisplay
+							</div>
+							<div class="mail-snippet">@item.SnippetDisplay</div>
 						</div>
-						<div class="mail-subject">
-							@if (item.HasAttachments)
-							{
-								<span>📎 </span>
-							}
-							@item.SubjectDisplay
-						</div>
-						<div class="mail-snippet">@item.SnippetDisplay</div>
+
+						<button class="mail-star-btn @(item.Model.IsStarred ? "starred" : null)"
+							@onclick="() => ViewModel.ToggleStar(item)" title="Star">
+							@(item.Model.IsStarred ? "★" : "☆")
+						</button>
+						<AskAiButton Subject="@item.SubjectDisplay" ContextText="@($"{item.SubjectDisplay}\n{item.SenderDisplay}\n{item.SnippetDisplay}")" />
+						<OpenLinkButton Text="@item.SnippetDisplay" Title="@LanguageService["note_open_link"]" />
+						<MudIconButton Icon="@Icons.Material.Filled.DeleteOutline" Size="Size.Small"
+							OnClick="() => ViewModel.DeleteOrTrashMessage(item)" title="@LanguageService["delete"]" />
 					</div>
-
-					<button class="mail-star-btn @(item.Model.IsStarred ? "starred" : null)"
-						@onclick="() => ViewModel.ToggleStar(item)" title="Star">
-						@(item.Model.IsStarred ? "★" : "☆")
-					</button>
-					<AskAiButton Subject="@item.SubjectDisplay" ContextText="@($"{item.SubjectDisplay}\n{item.SenderDisplay}\n{item.SnippetDisplay}")" />
-					<OpenLinkButton Text="@item.SnippetDisplay" Title="@LanguageService["note_open_link"]" />
-					<MudIconButton Icon="@Icons.Material.Filled.DeleteOutline" Size="Size.Small"
-						OnClick="() => ViewModel.DeleteOrTrashMessage(item)" title="@LanguageService["delete"]" />
-				</div>
-			}
+				</Virtualize>
+			</div>
 		}
 	}
 </div>
@@ -621,7 +627,7 @@
 
 	private void OnViewModelStateChanged()
 	{
-		InvokeAsync(StateHasChanged);
+		BlazorRenderGate.RequestRender(this, () => InvokeAsync(StateHasChanged));
 	}
 
 	private void ToggleMessageSelection(MailMessageItemViewModel item)
@@ -725,6 +731,7 @@
 
 	public void Dispose()
 	{
+		BlazorRenderGate.Unregister(this);
 		if (ViewModel != null)
 			ViewModel.StateChanged -= OnViewModelStateChanged;
 	}

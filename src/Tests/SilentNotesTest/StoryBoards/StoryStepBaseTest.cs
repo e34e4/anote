@@ -4,7 +4,7 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 using SilentNotes.Services;
 using SilentNotes.Stories;
 
-namespace SilentNotesTest.Stories
+namespace AnoteTest.Stories
 {
     [TestClass]
     public class StoryStepBaseTest

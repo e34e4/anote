@@ -1,43 +1,43 @@
 // Copyright © 2026 aNote.
 using System;
 using System.IO;
-using NUnit.Framework;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
 using SilentNotes.Workers;
 
-namespace SilentNotesTest.Workers
+namespace AnoteTest.Workers
 {
-    [TestFixture]
+    [TestClass]
     public class YtDlpUrlHelperTest
     {
-        [Test]
+        [TestMethod]
         public void NormalizeDownloadUrl_RewritesVimeoToPlayer()
         {
             string result = YtDlpUrlHelper.NormalizeDownloadUrl("https://vimeo.com/1234190827?fl=pl&fe=sh");
             Assert.AreEqual("https://player.vimeo.com/video/1234190827", result);
         }
 
-        [Test]
+        [TestMethod]
         public void NormalizeDownloadUrl_PreservesVimeoHash()
         {
             string result = YtDlpUrlHelper.NormalizeDownloadUrl("https://vimeo.com/1118190054/173a644b6d");
             Assert.AreEqual("https://player.vimeo.com/video/1118190054?h=173a644b6d", result);
         }
 
-        [Test]
+        [TestMethod]
         public void NormalizeDownloadUrl_LeavesVkvideoUnchanged()
         {
             const string url = "https://m.vkvideo.ru/video-186221654_456239076";
             Assert.AreEqual(url, YtDlpUrlHelper.NormalizeDownloadUrl(url));
         }
 
-        [Test]
+        [TestMethod]
         public void NormalizeDownloadUrl_RewritesReddItShortLink()
         {
             string result = YtDlpUrlHelper.NormalizeDownloadUrl("https://redd.it/1xduced");
             Assert.AreEqual("https://www.reddit.com/comments/1xduced/", result);
         }
 
-        [Test]
+        [TestMethod]
         public void IsRedditShareUrl_DetectsShareSheetLink()
         {
             Assert.IsTrue(YtDlpUrlHelper.IsRedditShareUrl(
@@ -46,7 +46,7 @@ namespace SilentNotesTest.Workers
                 "https://www.reddit.com/r/natureismetal/comments/1xduced/killer_whales/"));
         }
 
-        [Test]
+        [TestMethod]
         public void TryExtractRedditPostId_FromCommentsPermalink()
         {
             Assert.IsTrue(YtDlpUrlHelper.TryExtractRedditPostId(
@@ -58,7 +58,7 @@ namespace SilentNotesTest.Workers
                 out _));
         }
 
-        [Test]
+        [TestMethod]
         public void TryParseVkVideoId_FromMobileVkvideo()
         {
             Assert.IsTrue(YtDlpUrlHelper.TryParseVkVideoId(
@@ -66,7 +66,7 @@ namespace SilentNotesTest.Workers
             Assert.AreEqual("-186221654_456239076", id);
         }
 
-        [Test]
+        [TestMethod]
         public void PickBestVkSource_PrefersMp4OverHls()
         {
             const string html =
@@ -77,14 +77,14 @@ namespace SilentNotesTest.Workers
             Assert.AreEqual("https://cdn.example/high.mp4", url);
         }
 
-        [Test]
+        [TestMethod]
         public void BuildSocks5ProxyArgument_IncludesAuth()
         {
             string proxy = YtDlpUrlHelper.BuildSocks5ProxyArgument("127.0.0.1", 1080, "u", "p");
             Assert.AreEqual("socks5h://u:p@127.0.0.1:1080", proxy);
         }
 
-        [Test]
+        [TestMethod]
         public void WriteNetscapeCookiesFile_HasNoUtf8Bom()
         {
             string path = Path.Combine(Path.GetTempPath(), "ytdlp-cookies-test-" + Guid.NewGuid().ToString("N") + ".txt");
@@ -95,10 +95,10 @@ namespace SilentNotesTest.Workers
                     (".reddit.com", "loid=abc; session=1"),
                 });
                 byte[] raw = File.ReadAllBytes(path);
-                Assert.False(raw.Length >= 3 && raw[0] == 0xEF && raw[1] == 0xBB && raw[2] == 0xBF);
+                Assert.IsFalse(raw.Length >= 3 && raw[0] == 0xEF && raw[1] == 0xBB && raw[2] == 0xBF);
                 string text = File.ReadAllText(path);
-                Assert.True(text.StartsWith("# Netscape HTTP Cookie File", StringComparison.Ordinal));
-                Assert.True(text.Contains("loid"));
+                Assert.IsTrue(text.StartsWith("# Netscape HTTP Cookie File", StringComparison.Ordinal));
+                Assert.IsTrue(text.Contains("loid"));
             }
             finally
             {
@@ -107,7 +107,7 @@ namespace SilentNotesTest.Workers
             }
         }
 
-        [Test]
+        [TestMethod]
         public void PickBestVkSource_FindsEscapedOkcdnUrl()
         {
             const string json =

@@ -31,17 +31,24 @@ namespace SilentNotes.Services
         private const string WebSocketGuid = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
         private const int MaxRequestBytes = 64 * 1024 * 1024;
         private const string SyncRepositoryFileName = "lan_sync_repository.bin";
+        private const string SessionCookieName = "anote_lan_session";
+        private const int MaxActiveSessions = 16;
+
+        /// <summary>Default inactivity timeout after which the bridge stops automatically.</summary>
+        public static readonly TimeSpan DefaultIdleTimeout = TimeSpan.FromMinutes(20);
 
         private readonly IRepositoryStorageService _repositoryStorageService;
         private readonly IClipboardHistoryService _clipboardHistoryService;
 
         private readonly object _syncRoot = new object();
         private readonly List<WebSocketConnection> _clients = new List<WebSocketConnection>();
+        private readonly List<string> _sessions = new List<string>();
         private TcpListener _listener;
         private CancellationTokenSource _cancellation;
         private string _accessToken = string.Empty;
         private int _port;
         private bool _allowClipboardWrites;
+        private long _lastActivityUtcTicks;
 
         /// <summary>
         /// Initializes a new instance of the <see cref="LanBridgeService"/> class.
@@ -82,6 +89,22 @@ namespace SilentNotes.Services
         }
 
         /// <inheritdoc/>
+        public TimeSpan IdleTimeout { get; set; } = DefaultIdleTimeout;
+
+        /// <inheritdoc/>
+        public event EventHandler Stopped;
+
+        /// <summary>
+        /// Generates a cryptographically strong random access token.
+        /// </summary>
+        /// <returns>32-character lowercase hex string (128 bits of entropy).</returns>
+        public static string GenerateAccessToken()
+        {
+            byte[] bytes = RandomNumberGenerator.GetBytes(16);
+            return Convert.ToHexString(bytes).ToLowerInvariant();
+        }
+
+        /// <inheritdoc/>
         public string Start(int port, string accessToken, bool allowClipboardWrites)
         {
             lock (_syncRoot)
@@ -90,8 +113,12 @@ namespace SilentNotes.Services
                     StopInternal();
 
                 LastError = null;
-                _accessToken = accessToken ?? string.Empty;
+                _accessToken = string.IsNullOrWhiteSpace(accessToken)
+                    ? GenerateAccessToken()
+                    : accessToken.Trim();
                 _allowClipboardWrites = allowClipboardWrites;
+                _sessions.Clear();
+                TouchActivity();
 
                 try
                 {
@@ -100,7 +127,12 @@ namespace SilentNotes.Services
                     _listener = listener;
                     _cancellation = new CancellationTokenSource();
                     _port = ((IPEndPoint)listener.LocalEndpoint).Port;
-                    Task.Run(() => AcceptLoopAsync(listener, _cancellation.Token));
+                    CancellationToken ct = _cancellation.Token;
+                    Task.Run(() => AcceptLoopAsync(listener, ct));
+
+                    TimeSpan idleTimeout = IdleTimeout;
+                    if (idleTimeout > TimeSpan.Zero)
+                        Task.Run(() => MonitorIdleTimeoutAsync(listener, idleTimeout, ct));
                 }
                 catch (Exception ex)
                 {
@@ -118,14 +150,19 @@ namespace SilentNotes.Services
         /// <inheritdoc/>
         public void Stop()
         {
+            bool wasRunning;
             lock (_syncRoot)
             {
-                StopInternal();
+                wasRunning = StopInternal();
             }
+
+            if (wasRunning)
+                OnStopped();
         }
 
-        private void StopInternal()
+        private bool StopInternal()
         {
+            bool wasRunning = _listener != null;
             try
             {
                 _cancellation?.Cancel();
@@ -144,10 +181,63 @@ namespace SilentNotes.Services
             foreach (WebSocketConnection client in clients)
                 client.Dispose();
 
+            _sessions.Clear();
             _listener = null;
             _cancellation?.Dispose();
             _cancellation = null;
             _port = 0;
+            return wasRunning;
+        }
+
+        private void OnStopped()
+        {
+            try
+            {
+                Stopped?.Invoke(this, EventArgs.Empty);
+            }
+            catch (Exception)
+            {
+            }
+        }
+
+        private void TouchActivity()
+        {
+            Interlocked.Exchange(ref _lastActivityUtcTicks, DateTime.UtcNow.Ticks);
+        }
+
+        private async Task MonitorIdleTimeoutAsync(TcpListener listener, TimeSpan idleTimeout, CancellationToken token)
+        {
+            long maxDelayTicks = TimeSpan.FromSeconds(30).Ticks;
+            long minDelayTicks = TimeSpan.FromMilliseconds(10).Ticks;
+
+            while (!token.IsCancellationRequested)
+            {
+                long elapsedTicks = DateTime.UtcNow.Ticks - Interlocked.Read(ref _lastActivityUtcTicks);
+                long remainingTicks = idleTimeout.Ticks - elapsedTicks;
+                if (remainingTicks <= 0)
+                {
+                    bool stopped = false;
+                    lock (_syncRoot)
+                    {
+                        if (_listener == listener)
+                            stopped = StopInternal();
+                    }
+
+                    if (stopped)
+                        OnStopped();
+                    return;
+                }
+
+                long delayTicks = Math.Max(minDelayTicks, Math.Min(remainingTicks, maxDelayTicks));
+                try
+                {
+                    await Task.Delay(TimeSpan.FromTicks(delayTicks), token);
+                }
+                catch (OperationCanceledException)
+                {
+                    return;
+                }
+            }
         }
 
         /// <inheritdoc/>
@@ -157,14 +247,13 @@ namespace SilentNotes.Services
             if (!IsRunning)
                 return result;
 
-            string tokenPart = string.IsNullOrEmpty(_accessToken) ? string.Empty : "?token=" + Uri.EscapeDataString(_accessToken);
             try
             {
                 foreach (IPAddress address in Dns.GetHostAddresses(Dns.GetHostName()))
                 {
                     if (address.AddressFamily != AddressFamily.InterNetwork || IPAddress.IsLoopback(address))
                         continue;
-                    result.Add("http://" + address + ":" + _port + "/" + tokenPart);
+                    result.Add("http://" + address + ":" + _port + "/");
                 }
             }
             catch (Exception)
@@ -172,7 +261,7 @@ namespace SilentNotes.Services
             }
 
             if (result.Count == 0)
-                result.Add("http://127.0.0.1:" + _port + "/" + tokenPart);
+                result.Add("http://127.0.0.1:" + _port + "/");
             return result;
         }
 
@@ -281,11 +370,21 @@ namespace SilentNotes.Services
 
         private async Task HandleWebSocketAsync(NetworkStream stream, HttpRequest request, CancellationToken token)
         {
-            if (!IsAuthorized(request))
+            if (!IsSameOrigin(request))
             {
-                await WriteResponseAsync(stream, 401, "Unauthorized", "text/plain", Encoding.UTF8.GetBytes("Invalid token"), token);
+                await WriteResponseAsync(stream, 403, "Forbidden", "text/plain; charset=utf-8",
+                    Encoding.UTF8.GetBytes("Cross-origin requests are not allowed."), token);
                 return;
             }
+
+            if (!IsAuthorized(request))
+            {
+                await WriteResponseAsync(stream, 401, "Unauthorized", "text/plain; charset=utf-8",
+                    Encoding.UTF8.GetBytes("Missing or invalid access token."), token);
+                return;
+            }
+
+            TouchActivity();
 
             if (!request.Headers.TryGetValue("sec-websocket-key", out string key) || string.IsNullOrWhiteSpace(key))
             {
@@ -312,7 +411,7 @@ namespace SilentNotes.Services
 
             try
             {
-                await connection.ReceiveLoopAsync(token);
+                await connection.ReceiveLoopAsync(token, TouchActivity);
             }
             catch (Exception)
             {
@@ -329,6 +428,20 @@ namespace SilentNotes.Services
 
         private async Task HandleHttpRequestAsync(NetworkStream stream, HttpRequest request, CancellationToken token)
         {
+            if (!IsSameOrigin(request))
+            {
+                await WriteResponseAsync(stream, 403, "Forbidden", "text/plain; charset=utf-8",
+                    Encoding.UTF8.GetBytes("Cross-origin requests are not allowed."), token);
+                return;
+            }
+
+            if (request.Method == "OPTIONS")
+            {
+                await WriteResponseAsync(stream, 405, "Method Not Allowed", "text/plain; charset=utf-8",
+                    Encoding.UTF8.GetBytes("Method not allowed."), token);
+                return;
+            }
+
             string path = request.Path;
 
             if (path == "/" || path == "/index.html" || path == "/index")
@@ -344,12 +457,26 @@ namespace SilentNotes.Services
                 return;
             }
 
+            if (path == "/api/session" && request.Method == "POST")
+            {
+                await HandleSessionCreateAsync(stream, request, token);
+                return;
+            }
+
+            if (path == "/api/logout" && request.Method == "POST")
+            {
+                await HandleSessionLogoutAsync(stream, request, token);
+                return;
+            }
+
             if (!IsAuthorized(request))
             {
                 await WriteResponseAsync(stream, 401, "Unauthorized", "text/plain; charset=utf-8",
                     Encoding.UTF8.GetBytes("Missing or invalid access token."), token);
                 return;
             }
+
+            TouchActivity();
 
             try
             {
@@ -579,21 +706,168 @@ namespace SilentNotes.Services
             }
         }
 
+        private async Task HandleSessionCreateAsync(NetworkStream stream, HttpRequest request, CancellationToken token)
+        {
+            string candidateToken = ExtractTokenFromHeaderOrBody(request);
+            if (!FixedTimeEquals(candidateToken, _accessToken))
+            {
+                await WriteResponseAsync(stream, 401, "Unauthorized", "text/plain; charset=utf-8",
+                    Encoding.UTF8.GetBytes("Missing or invalid access token."), token);
+                return;
+            }
+
+            string sessionId = Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
+            lock (_syncRoot)
+            {
+                if (_sessions.Count >= MaxActiveSessions)
+                    _sessions.RemoveAt(0);
+                _sessions.Add(sessionId);
+            }
+
+            TouchActivity();
+            string setCookie = "Set-Cookie: " + SessionCookieName + "=" + sessionId + "; HttpOnly; SameSite=Strict; Path=/\r\n";
+            await WriteResponseAsync(stream, 200, "OK", "application/json; charset=utf-8",
+                Encoding.UTF8.GetBytes("{\"ok\":true}"), token, setCookie);
+        }
+
+        private async Task HandleSessionLogoutAsync(NetworkStream stream, HttpRequest request, CancellationToken token)
+        {
+            string sessionCookie = GetSessionCookie(request);
+            if (!string.IsNullOrEmpty(sessionCookie))
+            {
+                lock (_syncRoot)
+                {
+                    for (int i = _sessions.Count - 1; i >= 0; i--)
+                    {
+                        if (FixedTimeEquals(_sessions[i], sessionCookie))
+                            _sessions.RemoveAt(i);
+                    }
+                }
+            }
+
+            string clearCookie = "Set-Cookie: " + SessionCookieName + "=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0\r\n";
+            await WriteResponseAsync(stream, 200, "OK", "application/json; charset=utf-8",
+                Encoding.UTF8.GetBytes("{\"ok\":true}"), token, clearCookie);
+        }
+
+        private static string ExtractTokenFromHeaderOrBody(HttpRequest request)
+        {
+            if (request.Headers.TryGetValue("x-anote-token", out string headerToken) && !string.IsNullOrWhiteSpace(headerToken))
+                return headerToken.Trim();
+
+            if (request.Headers.TryGetValue("authorization", out string authorization)
+                && authorization.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
+            {
+                return authorization.Substring("Bearer ".Length).Trim();
+            }
+
+            if (request.Body != null && request.Body.Length > 0
+                && request.ContentType != null
+                && request.ContentType.Contains("json", StringComparison.OrdinalIgnoreCase))
+            {
+                try
+                {
+                    string body = Encoding.UTF8.GetString(request.Body).Trim();
+                    using (JsonDocument document = JsonDocument.Parse(body))
+                    {
+                        if (document.RootElement.ValueKind == JsonValueKind.Object
+                            && document.RootElement.TryGetProperty("token", out JsonElement tokenElement)
+                            && tokenElement.ValueKind == JsonValueKind.String)
+                        {
+                            return tokenElement.GetString()?.Trim();
+                        }
+                    }
+                }
+                catch (JsonException)
+                {
+                    return null;
+                }
+            }
+
+            return null;
+        }
+
         private bool IsAuthorized(HttpRequest request)
         {
             if (string.IsNullOrEmpty(_accessToken))
+                return false;
+
+            if (request.Headers.TryGetValue("x-anote-token", out string headerToken)
+                && FixedTimeEquals(headerToken.Trim(), _accessToken))
+            {
+                return true;
+            }
+
+            if (request.Headers.TryGetValue("authorization", out string authorization)
+                && authorization.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)
+                && FixedTimeEquals(authorization.Substring("Bearer ".Length).Trim(), _accessToken))
+            {
+                return true;
+            }
+
+            string sessionCookie = GetSessionCookie(request);
+            if (!string.IsNullOrEmpty(sessionCookie))
+            {
+                lock (_syncRoot)
+                {
+                    foreach (string activeSession in _sessions)
+                    {
+                        if (FixedTimeEquals(sessionCookie, activeSession))
+                            return true;
+                    }
+                }
+            }
+
+            return false;
+        }
+
+        private static bool IsSameOrigin(HttpRequest request)
+        {
+            if (!request.Headers.TryGetValue("origin", out string origin) || string.IsNullOrWhiteSpace(origin))
                 return true;
 
-            string token = null;
-            if (request.Query.TryGetValue("token", out string queryToken))
-                token = queryToken;
-            else if (request.Headers.TryGetValue("x-anote-token", out string headerToken))
-                token = headerToken;
-            else if (request.Headers.TryGetValue("authorization", out string authorization)
-                && authorization.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
-                token = authorization.Substring("Bearer ".Length).Trim();
+            if (origin.Equals("null", StringComparison.OrdinalIgnoreCase))
+                return false;
 
-            return string.Equals(token, _accessToken, StringComparison.Ordinal);
+            if (!request.Headers.TryGetValue("host", out string host) || string.IsNullOrWhiteSpace(host))
+                return false;
+
+            if (!Uri.TryCreate(origin.Trim(), UriKind.Absolute, out Uri originUri))
+                return false;
+
+            if (!Uri.TryCreate("http://" + host.Trim(), UriKind.Absolute, out Uri hostUri))
+                return false;
+
+            return string.Equals(originUri.Host, hostUri.Host, StringComparison.OrdinalIgnoreCase)
+                && originUri.Port == hostUri.Port;
+        }
+
+        private static string GetSessionCookie(HttpRequest request)
+        {
+            if (!request.Headers.TryGetValue("cookie", out string cookieHeader) || string.IsNullOrWhiteSpace(cookieHeader))
+                return null;
+
+            foreach (string part in cookieHeader.Split(';'))
+            {
+                int equals = part.IndexOf('=');
+                if (equals <= 0)
+                    continue;
+                string name = part.Substring(0, equals).Trim();
+                if (string.Equals(name, SessionCookieName, StringComparison.Ordinal))
+                    return part.Substring(equals + 1).Trim();
+            }
+
+            return null;
+        }
+
+        private static bool FixedTimeEquals(string left, string right)
+        {
+            if (string.IsNullOrEmpty(left) || string.IsNullOrEmpty(right))
+                return false;
+
+            byte[] leftHash = SHA256.HashData(Encoding.UTF8.GetBytes(left));
+            byte[] rightHash = SHA256.HashData(Encoding.UTF8.GetBytes(right));
+            return CryptographicOperations.FixedTimeEquals(leftHash, rightHash);
         }
 
         private byte[] BuildStatusJson()
@@ -711,7 +985,8 @@ namespace SilentNotes.Services
             header.Append("Content-Length: ").Append(body.Length).Append("\r\n");
             header.Append("Cache-Control: no-store\r\n");
             header.Append("Connection: close\r\n");
-            header.Append("Access-Control-Allow-Origin: *\r\n");
+            header.Append("X-Content-Type-Options: nosniff\r\n");
+            header.Append("Referrer-Policy: no-referrer\r\n");
             if (!string.IsNullOrEmpty(extraHeaders))
                 header.Append(extraHeaders);
             header.Append("\r\n");
@@ -906,13 +1181,15 @@ namespace SilentNotes.Services
                 }
             }
 
-            public async Task ReceiveLoopAsync(CancellationToken token)
+            public async Task ReceiveLoopAsync(CancellationToken token, Action onActivity = null)
             {
                 while (!token.IsCancellationRequested)
                 {
                     byte[] header = await ReadExactAsync(2, token);
                     if (header == null)
                         return;
+
+                    onActivity?.Invoke();
 
                     int opcode = header[0] & 0x0F;
                     bool masked = (header[1] & 0x80) != 0;

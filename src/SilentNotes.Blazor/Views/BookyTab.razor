@@ -8,7 +8,8 @@
 <style type="text/css">
 	.booky-list {
 		overflow-y: auto;
-		max-height: calc(100vh - 300px);
+		height: calc(100vh - 320px);
+		min-height: 200px;
 	}
 	.booky-title {
 		font-weight: 600;
@@ -87,7 +88,7 @@
 				<MudExpansionPanels Elevation="0" Dense="true">
 					@foreach (var group in ViewModel.Groups)
 					{
-						<MudExpansionPanel Text="@($"{group.Host} ({group.Count})")">
+						<MudExpansionPanel @key="group.Host" Text="@($"{group.Host} ({group.Count})")">
 							@foreach (var bookmark in group.Items)
 							{
 								@RenderBookmark(bookmark)
@@ -98,10 +99,9 @@
 			}
 			else
 			{
-				@foreach (var bookmark in ViewModel.FilteredBookmarks)
-				{
+				<Virtualize Items="@(ViewModel.FilteredBookmarks as ICollection<BookmarkItemViewModel> ?? ViewModel.FilteredBookmarks.ToList())" Context="bookmark" ItemSize="96" OverscanCount="4">
 					@RenderBookmark(bookmark)
-				}
+				</Virtualize>
 			}
 		</div>
 	}
@@ -173,7 +173,7 @@
 
 	private RenderFragment RenderBookmark(BookmarkItemViewModel bookmark)
 	{
-		return @<MudPaper Elevation="1" Class="pa-2 my-2 booky-card d-flex align-start">
+		return @<MudPaper @key="bookmark.Id" Elevation="1" Class="pa-2 my-2 booky-card d-flex align-start">
 			<div class="flex-grow-1 overflow-hidden" style="cursor:pointer" @onclick="() => ViewModel.OpenCommand.Execute(bookmark)">
 				<MudText Class="booky-title">
 					@if (bookmark.IsBroken)

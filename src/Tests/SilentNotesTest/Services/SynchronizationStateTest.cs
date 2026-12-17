@@ -8,7 +8,7 @@ using Moq;
 using SilentNotes;
 using SilentNotes.Services;
 
-namespace SilentNotesTest.Services
+namespace AnoteTest.Services
 {
     [TestClass]
     public class SynchronizationStateTest

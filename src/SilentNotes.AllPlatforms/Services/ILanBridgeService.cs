@@ -21,7 +21,7 @@ namespace SilentNotes.Services
         /// <summary>Gets the port the server is listening on.</summary>
         int Port { get; }
 
-        /// <summary>Gets the access token required by clients, or an empty string if disabled.</summary>
+        /// <summary>Gets the access token required by clients.</summary>
         string AccessToken { get; }
 
         /// <summary>Gets the last error message, or null.</summary>
@@ -31,10 +31,19 @@ namespace SilentNotes.Services
         bool AllowClipboardWrites { get; }
 
         /// <summary>
+        /// Gets or sets the duration of inactivity after which the server stops automatically.
+        /// Set to <see cref="TimeSpan.Zero"/> to disable auto-stop.
+        /// </summary>
+        TimeSpan IdleTimeout { get; set; }
+
+        /// <summary>Raised when the server stops (either manually or due to the idle timeout).</summary>
+        event EventHandler Stopped;
+
+        /// <summary>
         /// Starts the local server on all network interfaces.
         /// </summary>
         /// <param name="port">The TCP port to listen on, 0 selects a free port.</param>
-        /// <param name="accessToken">An optional token which clients must send, or null/empty to disable the check.</param>
+        /// <param name="accessToken">The token clients must present; if null or empty, a random token is generated.</param>
         /// <param name="allowClipboardWrites">Whether clients may add items to the clipboard history.</param>
         /// <returns>The url for local clients, or null when the server could not be started.</returns>
         string Start(int port, string accessToken, bool allowClipboardWrites);
@@ -46,7 +55,7 @@ namespace SilentNotes.Services
         void NotifyClipboardChanged();
 
         /// <summary>Gets the urls under which the server is reachable in the local network.</summary>
-        /// <returns>List of urls, including the access token.</returns>
+        /// <returns>List of base urls (without credentials).</returns>
         IReadOnlyList<string> GetLanUrls();
     }
 }

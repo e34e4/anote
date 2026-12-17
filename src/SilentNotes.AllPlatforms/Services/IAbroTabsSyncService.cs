@@ -19,6 +19,9 @@ namespace SilentNotes.Services
         /// <summary>Gets the message of the last error, empty after success.</summary>
         string LastError { get; }
 
+        /// <summary>Gets the UTC timestamp of the last successful synchronization, or null if not yet synced.</summary>
+        System.DateTime? LastSyncUtc { get; }
+
         /// <summary>Merges the local and remote tab lists and uploads the result.</summary>
         Task<AbroBrowserSyncResult> SyncAsync();
 

@@ -39,6 +39,7 @@ namespace SilentNotes.Models
         private List<AutomationRuleModel> _automationRules;
         private List<string> _filterTags;
         private List<int> _mainTabOrder;
+        private List<int> _hiddenMainTabs;
 
         /// <summary>
         /// Initializes a new instance of the <see cref="SettingsModel"/> class.
@@ -934,8 +935,8 @@ namespace SilentNotes.Models
         public int LanBridgePort { get; set; }
 
         /// <summary>
-        /// Gets or sets the access token which desktop browsers must send to the LAN bridge.
-        /// An empty string disables the token check (everyone in the Wi-Fi can read the notes).
+        /// Gets or sets the access token which desktop browsers and LAN sync clients must present
+        /// to the LAN bridge. If empty, a random token is generated when the bridge starts.
         /// </summary>
         [XmlElement("lan_bridge_access_token")]
         public string LanBridgeAccessToken { get; set; }
@@ -1051,6 +1052,52 @@ namespace SilentNotes.Models
         {
             get { return _mainTabOrder; }
             set { _mainTabOrder = value; }
+        }
+
+        /// <summary>
+        /// Gets or sets stable tab indices that are hidden from the main view tab bar.
+        /// The Notes tab (0) is always kept visible.
+        /// </summary>
+        [XmlArray("hidden_main_tabs")]
+        [XmlArrayItem("tab_index")]
+        public List<int> HiddenMainTabs
+        {
+            get { return _hiddenMainTabs ?? (_hiddenMainTabs = new List<int>()); }
+            set { _hiddenMainTabs = value; }
+        }
+
+        /// <summary>
+        /// Gets a value indicating whether the given tab index may be hidden by the user.
+        /// Notes (0) is always kept visible so the user cannot hide all tabs.
+        /// </summary>
+        public static bool CanHideMainTab(int tabIndex)
+        {
+            return tabIndex != 0 && MainViewTabCatalog.TryGetTab(tabIndex, out _);
+        }
+
+        /// <summary>
+        /// Gets a value indicating whether the given tab index is currently hidden.
+        /// </summary>
+        public bool IsMainTabHidden(int tabIndex)
+        {
+            return CanHideMainTab(tabIndex)
+                && _hiddenMainTabs != null
+                && _hiddenMainTabs.Contains(tabIndex);
+        }
+
+        /// <summary>
+        /// Gets the visible main view tabs in effective display order.
+        /// </summary>
+        public List<int> GetVisibleMainTabOrder()
+        {
+            List<int> order = GetEffectiveMainTabOrder();
+            var visible = new List<int>(order.Count);
+            foreach (int tabIndex in order)
+            {
+                if (!IsMainTabHidden(tabIndex))
+                    visible.Add(tabIndex);
+            }
+            return visible;
         }
 
         /// <summary>

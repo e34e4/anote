@@ -20,6 +20,9 @@
 @inject IBookySyncService BookySyncService
 @inject IPasswordVaultSyncService PasswordVaultSyncService
 @inject IClipboardWebdavSyncService ClipboardWebdavSyncService
+@inject IAbroTabsSyncService AbroTabsSyncService
+@inject ILanBridgeService LanBridgeService
+@inject ISynchronizationState SynchronizationState
 @inject IDeviceSmsService DeviceSmsService
 @inject IDevicePhoneService DevicePhoneService
 @inject INativeBrowserService NativeBrowserService
@@ -529,6 +532,45 @@
 
 			<div class="css-grid">
 
+				@* Unified Sync Status dashboard *@
+				<div><MudIcon Icon="@Icons.Material.Filled.Dashboard" Color="Color.Secondary" /></div>
+				<div>
+					<MudPaper Elevation="1" Class="pa-3">
+						<MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="mb-2">
+							<MudText Typo="Typo.subtitle2">@LanguageService["sync_status_title"]</MudText>
+							<MudStack Row="true" Spacing="1" AlignItems="AlignItems.Center">
+								<MudIconButton Icon="@Icons.Material.Filled.Refresh" Size="Size.Small"
+									OnClick="@(() => { ViewModel.RefreshSyncStatuses(); StateHasChanged(); })"
+									title="@LanguageService["sync_status_refresh"]" />
+								<MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small"
+									StartIcon="@Icons.Material.Filled.Sync"
+									Disabled="@ViewModel.SyncAllBusy"
+									OnClick="@(async () => { await ViewModel.SyncAllAsync(); StateHasChanged(); })">
+									@(ViewModel.SyncAllBusy ? LanguageService["sync_all_running"] : LanguageService["sync_all"])
+								</MudButton>
+							</MudStack>
+						</MudStack>
+
+						@foreach (SyncTargetStatus target in ViewModel.SyncStatuses)
+						{
+							<div class="d-flex align-start py-1" style="border-top: 1px solid rgba(128,128,128,0.2); gap: 8px;">
+								<MudIcon Icon="@GetSyncStatusIcon(target)" Color="@GetSyncStatusColor(target)" Size="Size.Small" Class="mt-1" />
+								<div style="flex-grow: 1; min-width: 0;">
+									<div class="d-flex justify-space-between align-center" style="gap: 8px;">
+										<MudText Typo="Typo.body2" Style="font-weight: 500;">@target.Name</MudText>
+										<MudText Typo="Typo.caption" Class="mud-text-secondary" Style="white-space: nowrap;">@FormatSyncTime(target)</MudText>
+									</div>
+									<MudText Typo="Typo.caption" Class="mud-text-secondary" Style="display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">@target.Detail</MudText>
+									@if (target.HasError)
+									{
+										<MudText Typo="Typo.caption" Color="Color.Error" Style="display:block; word-break:break-word;">@target.LastError</MudText>
+									}
+								</div>
+							</div>
+						}
+					</MudPaper>
+				</div>
+
 				@* Synchronization mode *@
 				<div><MudIcon Icon="@Icons.Material.Filled.Sync" Color="Color.Secondary" /></div>
 				<div>
@@ -857,7 +899,7 @@
 
 	protected override void OnInitialized()
 	{
-		ViewModel = new SettingsViewModel(SettingsService, LanguageService, EnvironmentService, SynchronizationService, ThemeService, FeedbackService, MessengerService, FontService, CloudStorageClientFactory, FilePickerService, BookySyncService, DeviceSmsService, DevicePhoneService, NativeBrowserService, PasswordVaultSyncService, ClipboardWebdavSyncService, AssistantService, MediaToolsService, MailService);
+		ViewModel = new SettingsViewModel(SettingsService, LanguageService, EnvironmentService, SynchronizationService, ThemeService, FeedbackService, MessengerService, FontService, CloudStorageClientFactory, FilePickerService, BookySyncService, DeviceSmsService, DevicePhoneService, NativeBrowserService, PasswordVaultSyncService, ClipboardWebdavSyncService, AssistantService, MediaToolsService, MailService, SynchronizationState, AbroTabsSyncService, LanBridgeService);
 	}
 
 	protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -920,5 +962,41 @@
 			return Color.Tertiary;
 		else
 			return Color.Default;
+	}
+
+	private static string GetSyncStatusIcon(SyncTargetStatus target)
+	{
+		if (target.HasError)
+			return Icons.Material.Filled.ErrorOutline;
+		if (target.IsActive)
+			return Icons.Material.Filled.Sync;
+		if (target.LastSyncUtc.HasValue)
+			return Icons.Material.Filled.CheckCircleOutline;
+		if (!target.IsConfigured)
+			return Icons.Material.Filled.RadioButtonUnchecked;
+		return Icons.Material.Filled.Schedule;
+	}
+
+	private static Color GetSyncStatusColor(SyncTargetStatus target)
+	{
+		if (target.HasError)
+			return Color.Error;
+		if (target.IsActive || target.LastSyncUtc.HasValue)
+			return Color.Success;
+		return Color.Default;
+	}
+
+	private string FormatSyncTime(SyncTargetStatus target)
+	{
+		if (target.Key == "lan_bridge")
+			return target.IsActive ? LanguageService["sync_status_running"] : LanguageService["sync_status_stopped"];
+		if (!target.IsConfigured)
+			return LanguageService["sync_status_not_configured"];
+		if (!target.LastSyncUtc.HasValue)
+			return LanguageService["sync_status_never"];
+		DateTime local = target.LastSyncUtc.Value.ToLocalTime();
+		if (local.Date == DateTime.Today)
+			return local.ToString("HH:mm");
+		return local.ToString("yyyy-MM-dd HH:mm");
 	}
 }

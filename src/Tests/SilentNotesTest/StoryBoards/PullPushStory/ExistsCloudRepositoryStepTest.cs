@@ -8,7 +8,7 @@ using SilentNotes.Stories.PullPushStory;
 using SilentNotes.Stories.SynchronizationStory;
 using VanillaCloudStorageClient;
 
-namespace SilentNotesTest.Stories.PullPushStory
+namespace AnoteTest.Stories.PullPushStory
 {
     [TestClass]
     public class ExistsCloudRepositoryStepTest

@@ -31,6 +31,7 @@
 @inject IQrService QrService
 @inject INoteAttachmentService AttachmentService
 @inject IAttachmentFileService AttachmentFileService
+@inject INoteSnapshotService SnapshotService
 
 <style type="text/css">
 	.mud-main-content { background-color: @ViewModel.BackgroundColorHex; }
@@ -298,6 +299,14 @@
 				Icon="@Icons.Material.Filled.Link"
 				Disabled="ViewModel.ShoppingModeActive">@LanguageService["note_insert_link"]</MudMenuItem>
 
+			<MudMenuItem OnClick="@OpenTemplatePicker"
+				Icon="@Icons.Material.Filled.Description"
+				Disabled="ViewModel.ShoppingModeActive">@LanguageService["note_insert_template"]</MudMenuItem>
+
+			<MudMenuItem OnClick="@OpenSnapshotsDialog"
+				Icon="@Icons.Material.Filled.History"
+				Disabled="@(ViewModel.ShoppingModeActive || ViewModel.IsInSafe)">@LanguageService["note_version_history"]</MudMenuItem>
+
 			<MudMenuItem OnClick="@(async () => await ScanCodeIntoNoteAsync())"
 				Icon="@Icons.Material.Filled.QrCodeScanner"
 				Disabled="ViewModel.ShoppingModeActive">@LanguageService["note_scan_code"]</MudMenuItem>
@@ -390,15 +399,42 @@
 		</ChildContent>
 	</MudMenu>
 
-	@* Search toolbar *@
+	@* Search & Replace toolbar *@
 	<MudPopover Open="@SearchToolbarOpen" Class="secondary-app-bar" AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight">
-		<MudStack Row="true" Class="align-center pl-1" Spacing="0">
-			<MudPaper Class="pl-2 pr-0 py-0" Elevation="0">
-				<MudInput @ref="_searchInput" @bind-Value="SearchPattern" Class="filter-input" Immediate="true" Clearable="true" />
-			</MudPaper>
-			<MudIconButton OnClick="@(async () => await FindNext())" Icon="@Icons.Material.Filled.KeyboardArrowDown" Color="Color.Inherit" Edge="Edge.End" />
-			<MudIconButton OnClick="@(async () => await FindPrevious())" Icon="@Icons.Material.Filled.KeyboardArrowUp" Color="Color.Inherit" Edge="Edge.False" />
-			<MudIconButton OnClick="() => SearchToolbarOpen = false" Icon="@IconService.GetSvgLink(IconNames.Close)" Color="Color.Inherit" Edge="Edge.End" Size="Size.Small" />
+		<MudStack Spacing="1" Class="pa-1">
+			<MudStack Row="true" Class="align-center" Spacing="0">
+				<MudPaper Class="pl-2 pr-0 py-0" Elevation="0">
+					<MudInput @ref="_searchInput" @bind-Value="SearchPattern" Class="filter-input" Immediate="true" Clearable="true"
+						Placeholder="@LanguageService["search"]" />
+				</MudPaper>
+				@if (!string.IsNullOrEmpty(_searchPattern))
+				{
+					<MudText Typo="Typo.caption" Class="px-1 mud-text-secondary" Style="white-space:nowrap;">@_searchMatchCount</MudText>
+				}
+				<MudIconButton OnClick="@(async () => await FindNext())" Icon="@Icons.Material.Filled.KeyboardArrowDown" Color="Color.Inherit" Edge="Edge.End" title="@LanguageService["note_find_next"]" />
+				<MudIconButton OnClick="@(async () => await FindPrevious())" Icon="@Icons.Material.Filled.KeyboardArrowUp" Color="Color.Inherit" Edge="Edge.False" title="@LanguageService["note_find_prev"]" />
+				@if (!ViewModel.ShoppingModeActive)
+				{
+					<MudIconButton OnClick="@(() => _replaceBarOpen = !_replaceBarOpen)"
+						Icon="@Icons.Material.Filled.FindReplace" Color="Color.Inherit"
+						Class="@Css.BuildClass(new CssClassIf(CssClasses.ButtonToggled, _replaceBarOpen))"
+						title="@LanguageService["note_find_replace"]" Edge="Edge.False" Size="Size.Small" />
+				}
+				<MudIconButton OnClick="() => SearchToolbarOpen = false" Icon="@IconService.GetSvgLink(IconNames.Close)" Color="Color.Inherit" Edge="Edge.End" Size="Size.Small" />
+			</MudStack>
+			@if (_replaceBarOpen && !ViewModel.ShoppingModeActive)
+			{
+				<MudStack Row="true" Class="align-center" Spacing="1">
+					<MudPaper Class="pl-2 pr-0 py-0" Elevation="0">
+						<MudInput @bind-Value="_replacePattern" Class="filter-input" Immediate="true" Clearable="true"
+							Placeholder="@LanguageService["note_replace_with"]" />
+					</MudPaper>
+					<MudButton OnClick="@(async () => await ReplaceCurrentAsync())" Variant="Variant.Text" Size="Size.Small" Color="Color.Inherit"
+						Disabled="@string.IsNullOrEmpty(_searchPattern)">@LanguageService["note_replace"]</MudButton>
+					<MudButton OnClick="@(async () => await ReplaceAllAsync())" Variant="Variant.Text" Size="Size.Small" Color="Color.Inherit"
+						Disabled="@string.IsNullOrEmpty(_searchPattern)">@LanguageService["note_replace_all"]</MudButton>
+				</MudStack>
+			}
 		</MudStack>
 	</MudPopover>
 </MudAppBar>
@@ -427,6 +463,32 @@
 							@onblur="OnSourceBlurAsync"></textarea>
 					</div>
 				</div>
+			</div>
+		}
+
+		@if (_backlinks.Count > 0)
+		{
+			<div class="flex-none px-2 py-1" style="border-top: 1px solid rgba(128,128,128,0.25);">
+				<div class="d-flex align-center" style="cursor:pointer; gap:6px;" @onclick="@(() => _backlinksExpanded = !_backlinksExpanded)">
+					<MudIcon Icon="@(_backlinksExpanded ? Icons.Material.Filled.ExpandMore : Icons.Material.Filled.ChevronRight)" Size="Size.Small" />
+					<MudIcon Icon="@Icons.Material.Filled.Link" Size="Size.Small" />
+					<MudText Typo="Typo.caption" Style="font-weight:600;">
+						@LanguageService.LoadTextFmt("note_backlinks_header_fmt", _backlinks.Count)
+					</MudText>
+				</div>
+				@if (_backlinksExpanded)
+				{
+					<div class="d-flex flex-wrap mt-1" style="gap:6px; max-height:110px; overflow-y:auto;">
+						@foreach (NoteBacklinkEntry backlink in _backlinks)
+						{
+							<MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="Color.Default"
+								Icon="@Icons.Material.Filled.Description"
+								OnClick="@(() => OpenBacklink(backlink))">
+								@backlink.Title
+							</MudChip>
+						}
+					</div>
+				}
 			</div>
 		}
 
@@ -582,6 +644,62 @@
 	</MudCard>
 </MudOverlay>
 
+@* Note templates picker *@
+<MudOverlay @bind-Visible="_templatePickerOpen" AutoClose="true">
+	<MudCard Style="width: 440px; max-width: 92vw;">
+		<MudCardContent>
+			<MudText Typo="Typo.subtitle2" Class="mb-2">@LanguageService["note_insert_template"]</MudText>
+			<MudText Typo="Typo.caption" Class="mud-text-secondary mb-2">@LanguageService["note_template_insert_hint"]</MudText>
+			@foreach (NoteTemplateDefinition template in NoteTemplateCatalog.GetAll())
+			{
+				<div class="pa-2" style="cursor:pointer; border-bottom:1px solid #333333;"
+					@onclick="@(async () => await ApplyTemplateAsync(template))">
+					<MudText Typo="Typo.body2">@LanguageService[template.NameKey]</MudText>
+					<MudText Typo="Typo.caption" Class="mud-text-secondary">@LanguageService[template.DescriptionKey]</MudText>
+				</div>
+			}
+		</MudCardContent>
+		<MudCardActions Class="justify-end">
+			<MudButton OnClick="@(() => _templatePickerOpen = false)" Variant="Variant.Text">@LanguageService["cancel"]</MudButton>
+		</MudCardActions>
+	</MudCard>
+</MudOverlay>
+
+@* Local version snapshots *@
+<MudOverlay @bind-Visible="_snapshotsOpen" AutoClose="true">
+	<MudCard Style="width: 540px; max-width: 94vw;">
+		<MudCardContent>
+			<MudText Typo="Typo.subtitle2" Class="mb-1">@LanguageService["note_version_history"]</MudText>
+			<MudText Typo="Typo.caption" Class="mud-text-secondary mb-2">@LanguageService["note_version_history_hint"]</MudText>
+			@if (_snapshots.Count == 0)
+			{
+				<MudText Typo="Typo.caption" Class="mud-text-secondary">@LanguageService["note_version_history_empty"]</MudText>
+			}
+			<div style="max-height: 360px; overflow-y: auto;">
+				@foreach (NoteSnapshotEntry snapshot in _snapshots)
+				{
+					<div class="d-flex align-center pa-1" style="border-bottom:1px solid #333333; gap:6px;">
+						<div style="flex-grow:1; overflow:hidden;">
+							<MudText Typo="Typo.body2" Style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">@snapshot.TitlePreview</MudText>
+							<MudText Typo="Typo.caption" Class="mud-text-secondary">@snapshot.CreatedUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss") · @snapshot.LengthChars chars</MudText>
+						</div>
+						<MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary"
+							OnClick="@(async () => await RestoreSnapshotAsync(snapshot))">@LanguageService["note_snapshot_restore"]</MudButton>
+						<MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small" Color="Color.Error"
+							OnClick="@(() => DeleteSnapshot(snapshot))" title="@LanguageService["delete"]" />
+					</div>
+				}
+			</div>
+		</MudCardContent>
+		<MudCardActions Class="justify-space-between">
+			<MudButton OnClick="@SaveSnapshotNow" Color="Color.Primary" Variant="Variant.Text" StartIcon="@Icons.Material.Filled.Add">
+				@LanguageService["note_snapshot_save_now"]
+			</MudButton>
+			<MudButton OnClick="@(() => _snapshotsOpen = false)" Variant="Variant.Text">@LanguageService["close"]</MudButton>
+		</MudCardActions>
+	</MudCard>
+</MudOverlay>
+
 @* Declare icons which can be reused multiple times, to reduce page size *@
 <div hidden>
 	@IconService.EmbedLinkableSvgs( new [] {
@@ -619,9 +737,17 @@
 	private IJSObjectReference _jsModule;
 	private FormatToggleStates _formatStates;
 	private bool _searchToolbarOpen;
+	private bool _replaceBarOpen;
 	private MudInput<string> _searchInput;
 	private bool _pendingFocusToSearchInput;
 	private string _searchPattern;
+	private string _replacePattern;
+	private int _searchMatchCount;
+	private List<NoteBacklinkEntry> _backlinks = new List<NoteBacklinkEntry>();
+	private bool _backlinksExpanded;
+	private bool _templatePickerOpen;
+	private bool _snapshotsOpen;
+	private List<NoteSnapshotEntry> _snapshots = new List<NoteSnapshotEntry>();
 	private bool _colorPaletteOpen;
 	private bool _textColorDialogOpen;
 	private bool _isHighlightColorMode;
@@ -708,6 +834,12 @@
 			NavigationService.NavigateTo(RouteNames.NoteRepository);
 
 		_noteHasOpenableUrl = UrlActionHelpers.ContainsOpenableUrl(ViewModel.UnlockedHtmlContent);
+		_backlinks = NoteBacklinkFinder.FindBacklinks(
+			ViewModel.Id,
+			NoteHtmlUtils.GetTitle(ViewModel.UnlockedHtmlContent),
+			noteRepository);
+		if (!ViewModel.IsInSafe && !string.IsNullOrWhiteSpace(ViewModel.UnlockedHtmlContent))
+			SnapshotService?.TrySaveSnapshot(ViewModel.Id, ViewModel.UnlockedHtmlContent, skipIfDuplicate: true);
 	}
 
 	protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -737,6 +869,7 @@
 					.SetCloseMenuShortcut(new SnKeyboardShortcut(SnKey.Escape), OnCloseMenuOrDialog)
 					.AddShortcut(new SnKeyboardShortcut(SnKey.Escape), () => Navigation.NavigateTo(BackRoute))
 					.AddShortcut(new SnKeyboardShortcut("f", true), () => SearchToolbarOpen = true)
+					.AddShortcut(new SnKeyboardShortcut("h", true), () => { _replaceBarOpen = true; SearchToolbarOpen = true; })
 					.AddShortcut(new SnKeyboardShortcut(SnKey.F3), async () => await FindNext())
 					.AddShortcut(new SnKeyboardShortcut(SnKey.F3, false, true), async () => await FindPrevious());
 			}
@@ -807,6 +940,8 @@
 			return;
 
 		ViewModel.OnStoringUnsavedData(message);
+		if (!ViewModel.IsInSafe && !string.IsNullOrWhiteSpace(ViewModel.UnlockedHtmlContent))
+			SnapshotService?.TrySaveSnapshot(ViewModel.Id, ViewModel.UnlockedHtmlContent, skipIfDuplicate: true);
 	}
 
 	/// <inheritdoc/>
@@ -845,6 +980,18 @@
 			result = true;
 			refreshNeeded = true;
 		}
+		if (_templatePickerOpen)
+		{
+			_templatePickerOpen = false;
+			result = true;
+			refreshNeeded = true;
+		}
+		if (_snapshotsOpen)
+		{
+			_snapshotsOpen = false;
+			result = true;
+			refreshNeeded = true;
+		}
 
 		if (refreshNeeded)
 			StateHasChanged();
@@ -876,8 +1023,157 @@
 		set
 		{
 			_searchPattern = value;
-			_jsModule.InvokeVoidAsync("search", _searchPattern);
+			_ = RunSearchAsync(_searchPattern);
 		}
+	}
+
+	private async Task RunSearchAsync(string pattern)
+	{
+		if (_jsModule == null)
+			return;
+		try
+		{
+			_searchMatchCount = await _jsModule.InvokeAsync<int>("search", pattern ?? string.Empty);
+			StateHasChanged();
+		}
+		catch (Exception)
+		{
+		}
+	}
+
+	private async Task ReplaceCurrentAsync()
+	{
+		if (_jsModule == null || string.IsNullOrEmpty(_searchPattern) || ViewModel.ShoppingModeActive)
+			return;
+
+		try
+		{
+			ReplaceCurrentJsResult res = await _jsModule.InvokeAsync<ReplaceCurrentJsResult>(
+				"replaceCurrent", _searchPattern, _replacePattern ?? string.Empty);
+			_searchMatchCount = res?.Remaining ?? 0;
+			StateHasChanged();
+		}
+		catch (Exception)
+		{
+		}
+	}
+
+	private async Task ReplaceAllAsync()
+	{
+		if (_jsModule == null || string.IsNullOrEmpty(_searchPattern) || ViewModel.ShoppingModeActive)
+			return;
+
+		try
+		{
+			int replaced = await _jsModule.InvokeAsync<int>(
+				"replaceAll", _searchPattern, _replacePattern ?? string.Empty);
+			_searchMatchCount = 0;
+			if (replaced > 0)
+				FeedbackService.ShowToast(LanguageService.LoadTextFmt("note_replaced_count_fmt", replaced));
+			StateHasChanged();
+		}
+		catch (Exception)
+		{
+		}
+	}
+
+	private sealed class ReplaceCurrentJsResult
+	{
+		public bool Replaced { get; set; }
+		public int Remaining { get; set; }
+	}
+
+	private void OpenBacklink(NoteBacklinkEntry entry)
+	{
+		if (entry == null)
+			return;
+		Navigation.NavigateTo(RouteNames.Combine(entry.NoteType.GetRouteName(), entry.NoteId));
+	}
+
+	private void OpenTemplatePicker()
+	{
+		if (ViewModel.ShoppingModeActive)
+			return;
+		_isOverflowMenuOpen = false;
+		_templatePickerOpen = true;
+		StateHasChanged();
+	}
+
+	private async Task ApplyTemplateAsync(NoteTemplateDefinition template)
+	{
+		_templatePickerOpen = false;
+		if (template == null || ViewModel.ShoppingModeActive)
+			return;
+
+		if (!ViewModel.IsInSafe && !string.IsNullOrWhiteSpace(ViewModel.UnlockedHtmlContent))
+			SnapshotService?.TrySaveSnapshot(ViewModel.Id, ViewModel.UnlockedHtmlContent, skipIfDuplicate: true);
+
+		string templateHtml = template.BuildHtml(DateTime.Now);
+		string current = ViewModel.UnlockedHtmlContent ?? string.Empty;
+		bool isEmpty = string.IsNullOrWhiteSpace(ViewModel.SearchableContent);
+		string nextHtml = isEmpty ? templateHtml : current + "<hr>" + templateHtml;
+
+		ViewModel.UnlockedHtmlContent = nextHtml;
+		if (!string.IsNullOrWhiteSpace(template.DefaultTag))
+			ViewModel.AddTagCommand.Execute(template.DefaultTag);
+
+		if (_jsModule != null)
+			await _jsModule.InvokeVoidAsync("setNoteContent", nextHtml);
+		StateHasChanged();
+	}
+
+	private void OpenSnapshotsDialog()
+	{
+		if (ViewModel.ShoppingModeActive || ViewModel.IsInSafe)
+			return;
+		_isOverflowMenuOpen = false;
+		RefreshSnapshots();
+		_snapshotsOpen = true;
+		StateHasChanged();
+	}
+
+	private void RefreshSnapshots()
+	{
+		_snapshots = SnapshotService?.ListSnapshots(ViewModel.Id).ToList() ?? new List<NoteSnapshotEntry>();
+	}
+
+	private void SaveSnapshotNow()
+	{
+		if (ViewModel.IsInSafe)
+			return;
+		bool saved = SnapshotService?.TrySaveSnapshot(ViewModel.Id, ViewModel.UnlockedHtmlContent, skipIfDuplicate: false) ?? false;
+		RefreshSnapshots();
+		if (saved)
+			FeedbackService.ShowToast(LanguageService["note_snapshot_saved"]);
+		StateHasChanged();
+	}
+
+	private async Task RestoreSnapshotAsync(NoteSnapshotEntry snapshot)
+	{
+		if (snapshot == null || ViewModel.ShoppingModeActive)
+			return;
+
+		// Preserve current state before restoring so the restore itself is reversible.
+		if (!ViewModel.IsInSafe && !string.IsNullOrWhiteSpace(ViewModel.UnlockedHtmlContent))
+			SnapshotService?.TrySaveSnapshot(ViewModel.Id, ViewModel.UnlockedHtmlContent, skipIfDuplicate: true);
+
+		ViewModel.UnlockedHtmlContent = snapshot.HtmlContent;
+		if (_jsModule != null)
+			await _jsModule.InvokeVoidAsync("setNoteContent", snapshot.HtmlContent);
+		RefreshNoteOpenableUrl(snapshot.HtmlContent);
+		RefreshSnapshots();
+		_snapshotsOpen = false;
+		FeedbackService.ShowToast(LanguageService["note_snapshot_restored"]);
+		StateHasChanged();
+	}
+
+	private void DeleteSnapshot(NoteSnapshotEntry snapshot)
+	{
+		if (snapshot == null)
+			return;
+		SnapshotService?.TryDeleteSnapshot(ViewModel.Id, snapshot.Id);
+		RefreshSnapshots();
+		StateHasChanged();
 	}
 
 	private async ValueTask FindNext()

@@ -9,6 +9,7 @@ using System.Threading.Tasks;
 using Microsoft.AspNetCore.Components;
 using Microsoft.JSInterop;
 using SilentNotes.Services;
+using SilentNotes.Workers;
 
 namespace SilentNotes.Views
 {
@@ -36,11 +37,7 @@ namespace SilentNotes.Views
             messenger.Register<ClosePageMessage>(
                 this, async (recipient, message) => await TriggerOnClosingPageAsync());
             messenger.Register<RedrawCurrentPageMessage>(
-                this, (recipient, message) => InvokeAsync(() =>
-                {
-                    OnRedrawCurrentPage();
-                    StateHasChanged();
-                }));
+                this, (recipient, message) => RequestRender(OnRedrawCurrentPage));
             messenger.Register<BackButtonPressedMessage>(
                 this, (recipient, message) => TriggerCloseMenuOrDialog(message));
             messenger.Register<AfterResumeMessage>(
@@ -90,11 +87,40 @@ namespace SilentNotes.Views
         {
         }
 
+        /// <summary>
+        /// Requests a Blazor render safely through <see cref="BlazorRenderGate"/>. While the host
+        /// activity is paused, multiple calls coalesce into a single render on resume.
+        /// </summary>
+        protected void RequestStateHasChanged()
+        {
+            RequestRender(null);
+        }
+
+        /// <summary>
+        /// Runs <paramref name="beforeRender"/> on the Blazor dispatcher and calls
+        /// <see cref="ComponentBase.StateHasChanged"/>, deferring until resume if paused.
+        /// </summary>
+        protected void RequestRender(Action beforeRender)
+        {
+            if (_disposed || _closed)
+                return;
+
+            BlazorRenderGate.RequestRender(this, () => InvokeAsync(() =>
+            {
+                if (_disposed || _closed)
+                    return;
+                beforeRender?.Invoke();
+                StateHasChanged();
+            }));
+        }
+
         private async ValueTask TriggerOnClosingPageAsync()
         {
             if (_closed)
                 return;
             _closed = true;
+
+            BlazorRenderGate.Unregister(this);
 
             // Deconnect message listening
             var messenger = Ioc.Instance.GetService<IMessengerService>();

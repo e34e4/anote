@@ -1,7 +1,7 @@
 ﻿using Microsoft.VisualStudio.TestTools.UnitTesting;
 using SilentNotes.Crypto;
 
-namespace SilentNotesTest.Crypto
+namespace AnoteTest.Crypto
 {
     [TestClass]
     public class CryptoHeaderPackerTest

@@ -40,6 +40,9 @@ namespace SilentNotes.Services
         public string LastError { get; private set; }
 
         /// <inheritdoc/>
+        public DateTime? LastSyncUtc { get; private set; }
+
+        /// <inheritdoc/>
         public bool IsConfigured
         {
             get
@@ -123,6 +126,7 @@ namespace SilentNotes.Services
 
                 if (changed)
                     _messengerService?.Send(new BookyChangedMessage());
+                LastSyncUtc = DateTime.UtcNow;
                 AnoteFileLog.Info("WebDAV", "Bookmarks sync succeeded");
                 return BookySyncResult.Success;
             }

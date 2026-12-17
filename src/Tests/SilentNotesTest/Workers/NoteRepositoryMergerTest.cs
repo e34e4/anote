@@ -4,7 +4,7 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 using SilentNotes.Models;
 using SilentNotes.Workers;
 
-namespace SilentNotesTest.Workers
+namespace AnoteTest.Workers
 {
     [TestClass]
     public class NoteRepositoryMergerTest
@@ -534,6 +534,114 @@ namespace SilentNotesTest.Workers
             Assert.AreEqual(1, result.Notes.Count);
             Assert.AreEqual(html, result.Notes[0].HtmlContent);
             Assert.IsTrue(result.DeletedNotes.Exists(item => item.Id == remote.Id));
+        }
+
+        [TestMethod]
+        public void MergeSameTitleNotes_PrefersDailyTaggedSurvivorEvenWhenOlder()
+        {
+            NoteModel daily = new NoteModel
+            {
+                HtmlContent = "<h1>2026-12-03</h1><p>daily body</p>",
+                ModifiedAt = new DateTime(2000, 01, 01),
+                Tags = new List<string> { DailyNoteHelper.DailyTag },
+            };
+            NoteModel newerPlain = new NoteModel
+            {
+                HtmlContent = "<h1>2026-12-03</h1><p>plain body</p>",
+                ModifiedAt = new DateTime(2000, 01, 05),
+                IsPinned = true,
+                Tags = new List<string> { "extra" },
+            };
+
+            NoteRepositoryModel clientRepo = new NoteRepositoryModel { Id = Guid.NewGuid() };
+            clientRepo.Notes.Add(daily);
+            NoteRepositoryModel serverRepo = new NoteRepositoryModel { Id = clientRepo.Id };
+            serverRepo.Notes.Add(newerPlain);
+
+            NoteRepositoryMerger merger = new NoteRepositoryMerger();
+            NoteRepositoryModel result = merger.Merge(clientRepo, serverRepo);
+
+            Assert.AreEqual(1, result.Notes.Count);
+            Assert.AreEqual(daily.Id, result.Notes[0].Id);
+            Assert.IsTrue(result.Notes[0].IsPinned);
+            Assert.IsTrue(result.Notes[0].Tags.Contains(DailyNoteHelper.DailyTag));
+            Assert.IsTrue(result.Notes[0].Tags.Contains("extra"));
+            StringAssert.Contains(result.Notes[0].HtmlContent, "daily body");
+            StringAssert.Contains(result.Notes[0].HtmlContent, "plain body");
+            Assert.IsTrue(result.DeletedNotes.Exists(item => item.Id == newerPlain.Id));
+        }
+
+        [TestMethod]
+        public void MergeSameTitleNotes_CaseInsensitiveAndIgnoresRecycledOrSafeNotes()
+        {
+            NoteModel lower = new NoteModel
+            {
+                HtmlContent = "<h1>project alpha</h1><p>one</p>",
+                ModifiedAt = new DateTime(2000, 01, 02),
+            };
+            NoteModel upper = new NoteModel
+            {
+                HtmlContent = "<h1>PROJECT ALPHA</h1><p>two</p>",
+                ModifiedAt = new DateTime(2000, 01, 01),
+            };
+            NoteModel recycled = new NoteModel
+            {
+                HtmlContent = "<h1>Project Alpha</h1><p>trashed</p>",
+                InRecyclingBin = true,
+                ModifiedAt = new DateTime(2000, 01, 03),
+            };
+            Guid safeId = Guid.NewGuid();
+            NoteModel encrypted = new NoteModel
+            {
+                HtmlContent = "<h1>Project Alpha</h1><p>secret</p>",
+                SafeId = safeId,
+                ModifiedAt = new DateTime(2000, 01, 04),
+            };
+
+            NoteRepositoryModel clientRepo = new NoteRepositoryModel { Id = Guid.NewGuid() };
+            clientRepo.Notes.Add(lower);
+            clientRepo.Notes.Add(recycled);
+            NoteRepositoryModel serverRepo = new NoteRepositoryModel { Id = clientRepo.Id };
+            serverRepo.Notes.Add(upper);
+            serverRepo.Notes.Add(encrypted);
+
+            NoteRepositoryMerger merger = new NoteRepositoryMerger();
+            NoteRepositoryModel result = merger.Merge(clientRepo, serverRepo);
+
+            // lower + upper consolidated into 1; recycled and encrypted left untouched
+            Assert.AreEqual(3, result.Notes.Count);
+            Assert.IsTrue(result.Notes.ContainsById(lower.Id));
+            Assert.IsTrue(result.Notes.ContainsById(recycled.Id));
+            Assert.IsTrue(result.Notes.ContainsById(encrypted.Id));
+            Assert.IsFalse(result.Notes.ContainsById(upper.Id));
+            Assert.IsTrue(result.DeletedNotes.Exists(item => item.Id == upper.Id));
+        }
+
+        [TestMethod]
+        public void MergeSameTitleNotes_EmptyLoserBodyDoesNotAppendHr()
+        {
+            NoteModel local = new NoteModel
+            {
+                HtmlContent = "<h1>Weekly</h1><p>content</p>",
+                ModifiedAt = new DateTime(2000, 01, 02),
+            };
+            NoteModel remoteEmptyBody = new NoteModel
+            {
+                HtmlContent = "<h1>Weekly</h1><p></p>",
+                ModifiedAt = new DateTime(2000, 01, 01),
+            };
+
+            NoteRepositoryModel clientRepo = new NoteRepositoryModel { Id = Guid.NewGuid() };
+            clientRepo.Notes.Add(local);
+            NoteRepositoryModel serverRepo = new NoteRepositoryModel { Id = clientRepo.Id };
+            serverRepo.Notes.Add(remoteEmptyBody);
+
+            NoteRepositoryMerger merger = new NoteRepositoryMerger();
+            NoteRepositoryModel result = merger.Merge(clientRepo, serverRepo);
+
+            Assert.AreEqual(1, result.Notes.Count);
+            Assert.AreEqual("<h1>Weekly</h1><p>content</p>", result.Notes[0].HtmlContent);
+            Assert.IsTrue(result.DeletedNotes.Exists(item => item.Id == remoteEmptyBody.Id));
         }
     }
 }

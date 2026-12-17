@@ -13,7 +13,7 @@ using VanillaCloudStorageClient;
 
 //using SynchronizationStorySessionKey = SilentNotes.StoryBoards.SynchronizationStory.SynchronizationStorySessionKey;
 
-namespace SilentNotesTest.StoryBoards.PullPushStory
+namespace AnoteTest.StoryBoards.PullPushStory
 {
     [TestClass]
     public class StoreMergedRepositoryAndQuitStepTest

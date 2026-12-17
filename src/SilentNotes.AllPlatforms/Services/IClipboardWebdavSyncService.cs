@@ -20,6 +20,9 @@ namespace SilentNotes.Services
         /// <summary>Gets the last upload error message, or null when the last attempt succeeded.</summary>
         string LastError { get; }
 
+        /// <summary>Gets the UTC timestamp of the last successful upload, or null if not yet synced.</summary>
+        System.DateTime? LastSyncUtc { get; }
+
         /// <summary>
         /// Gets a value indicating whether the sync toggle is on and WebDAV credentials resolve.
         /// </summary>
@@ -30,5 +33,10 @@ namespace SilentNotes.Services
         /// Safe to call from background threads; failures are swallowed into <see cref="LastError"/>.
         /// </summary>
         void ScheduleUpload();
+
+        /// <summary>
+        /// Immediately uploads the clipboard snapshot to WebDAV and returns true on success.
+        /// </summary>
+        System.Threading.Tasks.Task<bool> SyncNowAsync();
     }
 }

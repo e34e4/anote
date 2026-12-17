@@ -4,7 +4,7 @@ using SilentNotes.Models;
 using SilentNotes.Services;
 using VanillaCloudStorageClient;
 
-namespace SilentNotesTest
+namespace AnoteTest
 {
     /// <summary>
     /// Collection of often used mocks and stubs.

@@ -7,7 +7,7 @@ using SilentNotes.Stories;
 using SilentNotes.Stories.SynchronizationStory;
 using VanillaCloudStorageClient;
 
-namespace SilentNotesTest.Stories.SynchronizationStory
+namespace AnoteTest.Stories.SynchronizationStory
 {
     [TestClass]
     public class ExistsCloudRepositoryStepTest

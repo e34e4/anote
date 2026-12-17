@@ -6,7 +6,7 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 using SilentNotes.Models;
 using SilentNotes.Workers;
 
-namespace SilentNotesTest.Models
+namespace AnoteTest.Models
 {
     [TestClass]
     public class NoteRepositoryModelTest
@@ -158,7 +158,7 @@ namespace SilentNotesTest.Models
                 LinkCheckedAt = null,
             });
 
-            XDocument xml = XmlUtils.SerializeToXmlDocument(model, System.Text.Encoding.UTF8);
+            XDocument xml = XmlUtils.SerializeToXmlDocument(model);
             NoteRepositoryModel loaded = XmlUtils.DeserializeFromXmlDocument<NoteRepositoryModel>(xml);
 
             Assert.AreEqual(1, loaded.Notes.Count);

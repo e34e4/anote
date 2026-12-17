@@ -3,7 +3,7 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 using SilentNotes;
 using SilentNotes.Workers;
 
-namespace SilentNotesTest
+namespace AnoteTest
 {
     [TestClass]
     public class UnmixableAlphabetTest

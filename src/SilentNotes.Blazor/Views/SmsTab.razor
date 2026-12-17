@@ -22,6 +22,11 @@
 		align-items: center;
 		padding: 0 4px 4px 4px;
 	}
+	.sms-thread-list {
+		overflow-y: auto;
+		height: calc(100vh - 310px);
+		min-height: 200px;
+	}
 	.sms-thread-row {
 		display: flex;
 		align-items: center;
@@ -267,25 +272,26 @@
 		}
 		else
 		{
-			@foreach (var thread in ViewModel.FilteredThreads)
-			{
-				<div class="sms-thread-row" @key="thread.Model.ThreadId">
-					<div class="sms-thread-main" @onclick="() => ViewModel.OpenThreadCommand.Execute(thread)">
-						<div class="sms-thread-title">@thread.Title</div>
-						<div class="sms-thread-snippet">@thread.Snippet</div>
+			<div class="sms-thread-list">
+				<Virtualize Items="@(ViewModel.FilteredThreads as ICollection<SmsThreadItemViewModel> ?? ViewModel.FilteredThreads.ToList())" Context="thread" ItemSize="72" OverscanCount="5">
+					<div class="sms-thread-row" @key="thread.Model.ThreadId">
+						<div class="sms-thread-main" @onclick="() => ViewModel.OpenThreadCommand.Execute(thread)">
+							<div class="sms-thread-title">@thread.Title</div>
+							<div class="sms-thread-snippet">@thread.Snippet</div>
+						</div>
+						<div class="sms-thread-side">
+							<div class="sms-thread-snippet">@thread.TimeText</div>
+							@if (thread.HasUnread)
+							{
+								<div class="sms-unread mt-1">@thread.Model.UnreadCount</div>
+							}
+						</div>
+						<AskAiButton Subject="@thread.Title" ContextText="@thread.Snippet" />
+						<OpenLinkButton Text="@thread.Snippet" Title="@LanguageService["note_open_link"]" />
+						<MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small" OnClick="() => DeleteThread(thread)" title="@LanguageService["sms_delete"]" />
 					</div>
-					<div class="sms-thread-side">
-						<div class="sms-thread-snippet">@thread.TimeText</div>
-						@if (thread.HasUnread)
-						{
-							<div class="sms-unread mt-1">@thread.Model.UnreadCount</div>
-						}
-					</div>
-					<AskAiButton Subject="@thread.Title" ContextText="@thread.Snippet" />
-					<OpenLinkButton Text="@thread.Snippet" Title="@LanguageService["note_open_link"]" />
-					<MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small" OnClick="() => DeleteThread(thread)" title="@LanguageService["sms_delete"]" />
-				</div>
-			}
+				</Virtualize>
+			</div>
 		}
 
 		@if (ViewModel.NeedsDefaultApp)
@@ -456,6 +462,7 @@
 	/// <inheritdoc/>
 	public void Dispose()
 	{
+		BlazorRenderGate.Unregister(this);
 		MessengerService.Unregister<AfterResumeMessage>(this);
 	}
 }
