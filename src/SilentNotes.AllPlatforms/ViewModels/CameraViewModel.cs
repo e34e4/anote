@@ -8,6 +8,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Input;
 using CommunityToolkit.Mvvm.Input;
@@ -37,6 +38,8 @@ namespace SilentNotes.ViewModels
 
         private SettingsModel _settings;
         private List<CameraPhotoItemViewModel> _photos = new List<CameraPhotoItemViewModel>();
+        private int _reloadVersion;
+        private CancellationTokenSource _delayedRefreshCts;
         private string _filter;
         private string _renamingFileName;
         private string _draftNewName;
@@ -73,6 +76,7 @@ namespace SilentNotes.ViewModels
             _settings = _settingsService.LoadSettingsOrDefault();
 
             GrantPermissionCommand = new AsyncRelayCommand(GrantPermissionAsync);
+            RefreshCommand = new RelayCommand(() => Reload(clearThumbnails: true));
             TakePhotoCommand = new AsyncRelayCommand(TakePhotoAsync);
             RecordVideoCommand = new AsyncRelayCommand(RecordVideoAsync);
             TakeSystemPhotoCommand = new AsyncRelayCommand(TakeSystemPhotoAsync);
@@ -99,10 +103,11 @@ namespace SilentNotes.ViewModels
             Reload();
         }
 
-        /// <summary>Raised when asynchronous thumbnails finish loading.</summary>
+        /// <summary>Raised when the photo list or asynchronous thumbnails finish loading.</summary>
         public event Action StateChanged;
 
         public ICommand GrantPermissionCommand { get; }
+        public ICommand RefreshCommand { get; }
         public ICommand TakePhotoCommand { get; }
         public ICommand RecordVideoCommand { get; }
         public ICommand TakeSystemPhotoCommand { get; }
@@ -386,8 +391,33 @@ namespace SilentNotes.ViewModels
         /// <summary>Reloads the list of captured photos and loads their thumbnails in the background.</summary>
         public void Reload()
         {
-            var existingThumbs = _photos.ToDictionary(p => p.FileName, p => p.ThumbnailDataUrl, StringComparer.OrdinalIgnoreCase);
-            _photos = _cameraService.GetPhotos()
+            Reload(clearThumbnails: false, ensureIncluded: null);
+        }
+
+        /// <summary>Reloads the list of captured photos, optionally clearing cached thumbnails or ensuring a newly saved photo is listed immediately.</summary>
+        public void Reload(bool clearThumbnails, CameraPhotoModel ensureIncluded = null)
+        {
+            int version = Interlocked.Increment(ref _reloadVersion);
+
+            var existingThumbs = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            if (!clearThumbnails)
+            {
+                foreach (CameraPhotoItemViewModel existing in _photos)
+                {
+                    if (!string.IsNullOrEmpty(existing.FileName) && !string.IsNullOrEmpty(existing.ThumbnailDataUrl))
+                        existingThumbs[existing.FileName] = existing.ThumbnailDataUrl;
+                }
+            }
+
+            List<CameraPhotoModel> models = _cameraService.GetPhotos().ToList();
+            if (ensureIncluded != null
+                && !string.IsNullOrWhiteSpace(ensureIncluded.FileName)
+                && !models.Any(m => string.Equals(m.FileName, ensureIncluded.FileName, StringComparison.OrdinalIgnoreCase)))
+            {
+                models.Insert(0, ensureIncluded);
+            }
+
+            _photos = models
                 .Select(m =>
                 {
                     var vm = new CameraPhotoItemViewModel(m);
@@ -398,15 +428,67 @@ namespace SilentNotes.ViewModels
                 .ToList();
 
             OnPropertyChanged(nameof(FilteredPhotos), nameof(IsEmpty), nameof(HasNoMatches), nameof(CountText), nameof(NeedsPermission));
-            _ = LoadMissingThumbnailsAsync();
+            StateChanged?.Invoke();
+            _ = LoadMissingThumbnailsAsync(version);
         }
 
-        private async Task LoadMissingThumbnailsAsync()
+        private void RefreshAfterMediaChange(CameraPhotoModel newlyCreated = null, bool clearThumbnails = false)
+        {
+            Reload(clearThumbnails: clearThumbnails, ensureIncluded: newlyCreated);
+            ScheduleDelayedRefresh(newlyCreated);
+        }
+
+        private void ScheduleDelayedRefresh(CameraPhotoModel ensureIncluded)
+        {
+            CancellationTokenSource previous = Interlocked.Exchange(ref _delayedRefreshCts, new CancellationTokenSource());
+            try
+            {
+                previous?.Cancel();
+                previous?.Dispose();
+            }
+            catch (Exception)
+            {
+            }
+
+            CancellationToken token = _delayedRefreshCts.Token;
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    await Task.Delay(350, token).ConfigureAwait(false);
+                    if (token.IsCancellationRequested)
+                        return;
+                    Reload(clearThumbnails: false, ensureIncluded: ensureIncluded);
+
+                    await Task.Delay(750, token).ConfigureAwait(false);
+                    if (token.IsCancellationRequested)
+                        return;
+                    bool needsSecondPass = ensureIncluded == null
+                        || _photos.FirstOrDefault(p => string.Equals(p.FileName, ensureIncluded.FileName, StringComparison.OrdinalIgnoreCase)) is not { ThumbnailDataUrl: { Length: > 0 } };
+                    if (needsSecondPass)
+                        Reload(clearThumbnails: false, ensureIncluded: ensureIncluded);
+                }
+                catch (OperationCanceledException)
+                {
+                }
+                catch (Exception)
+                {
+                }
+            }, token);
+        }
+
+        private async Task LoadMissingThumbnailsAsync(int version)
         {
             var pending = _photos.Where(p => string.IsNullOrEmpty(p.ThumbnailDataUrl)).Take(24).ToList();
             foreach (CameraPhotoItemViewModel item in pending)
             {
+                if (version != Volatile.Read(ref _reloadVersion))
+                    return;
+
                 string dataUrl = await _cameraService.GetPhotoPreviewDataUrlAsync(item.FileName, 240);
+                if (version != Volatile.Read(ref _reloadVersion))
+                    return;
+
                 if (!string.IsNullOrEmpty(dataUrl))
                 {
                     item.ThumbnailDataUrl = dataUrl;
@@ -471,12 +553,16 @@ namespace SilentNotes.ViewModels
                     AutoSaveToGallery);
                 if (captured != null)
                 {
-                    Reload();
+                    RefreshAfterMediaChange(captured);
                     _feedbackService?.ShowToast(_languageService.LoadTextFmt(
                         "camera_video_saved_fmt",
                         captured.FileName,
                         captured.Format.ToUpperInvariant(),
                         captured.Quality));
+                }
+                else
+                {
+                    Reload();
                 }
             }
             finally
@@ -507,12 +593,16 @@ namespace SilentNotes.ViewModels
                     if (captured.Quality > 0)
                         PhotoQuality = captured.Quality;
 
-                    Reload();
+                    RefreshAfterMediaChange(captured);
                     _feedbackService?.ShowToast(_languageService.LoadTextFmt(
                         "camera_photo_saved_fmt",
                         captured.FileName,
                         captured.Format.ToUpperInvariant(),
                         captured.Quality));
+                }
+                else
+                {
+                    Reload();
                 }
             }
             finally
@@ -535,12 +625,16 @@ namespace SilentNotes.ViewModels
                     AutoSaveToGallery);
                 if (captured != null)
                 {
-                    Reload();
+                    RefreshAfterMediaChange(captured);
                     _feedbackService?.ShowToast(_languageService.LoadTextFmt(
                         "camera_photo_saved_fmt",
                         captured.FileName,
                         captured.Format.ToUpperInvariant(),
                         captured.Quality));
+                }
+                else
+                {
+                    Reload();
                 }
             }
             finally
@@ -569,7 +663,7 @@ namespace SilentNotes.ViewModels
                     AutoSaveToGallery);
                 if (converted != null)
                 {
-                    Reload();
+                    RefreshAfterMediaChange(converted);
                     _feedbackService?.ShowToast(_languageService.LoadTextFmt(
                         "camera_photo_saved_fmt",
                         converted.FileName,
@@ -607,7 +701,7 @@ namespace SilentNotes.ViewModels
                     AutoSaveToGallery);
                 if (converted != null)
                 {
-                    Reload();
+                    RefreshAfterMediaChange(converted);
                     _feedbackService?.ShowToast(_languageService.LoadTextFmt(
                         "camera_photo_saved_fmt",
                         converted.FileName,
@@ -639,7 +733,7 @@ namespace SilentNotes.ViewModels
             if (string.IsNullOrEmpty(path) || !await _imageEditorService.OpenEditorAsync(path))
                 _feedbackService?.ShowToast(_languageService["file_crop_failed"], FeedbackSeverity.Warning);
             else
-                Reload();
+                RefreshAfterMediaChange(clearThumbnails: true);
         }
 
         public async Task OpenPhotoAsync(CameraPhotoItemViewModel item)
@@ -657,7 +751,10 @@ namespace SilentNotes.ViewModels
                 return;
             string savedPath = await _cameraService.SaveToPublicGalleryAsync(item.FileName);
             if (!string.IsNullOrEmpty(savedPath))
+            {
+                RefreshAfterMediaChange();
                 _feedbackService?.ShowToast(_languageService.LoadTextFmt("camera_exported", savedPath));
+            }
             else
                 _feedbackService?.ShowToast(_languageService["camera_export_failed"], FeedbackSeverity.Warning);
         }

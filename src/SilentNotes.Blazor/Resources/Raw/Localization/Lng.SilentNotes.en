@@ -940,6 +940,7 @@ gui_phone_default_desc = When aNote is the default Phone app it handles incoming
 
 tab_camera = Camera
 camera_search = Search photos…
+camera_refresh = Refresh
 camera_not_supported = Camera capture is only available on Android.
 camera_needs_permission = aNote needs camera permission to take photos.
 camera_grant = Allow camera

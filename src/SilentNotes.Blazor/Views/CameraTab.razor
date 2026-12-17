@@ -322,6 +322,8 @@
 
 		<div style="display:flex; align-items:center; justify-content:space-between; padding: 2px 4px 8px 4px;">
 			<MudText Typo="Typo.caption" Class="mud-text-secondary">@ViewModel.CountText</MudText>
+			<MudIconButton Icon="@Icons.Material.Filled.Refresh" Size="Size.Small" Color="Color.Inherit"
+				Disabled="@ViewModel.IsBusy" OnClick="RefreshPhotos" title="@LanguageService["camera_refresh"]" />
 		</div>
 
 		@if (ViewModel.IsEmpty)
@@ -422,13 +424,22 @@
 	protected override void OnInitialized()
 	{
 		if (ViewModel != null)
+		{
 			ViewModel.StateChanged += OnViewModelStateChanged;
+			ViewModel.Reload();
+		}
 		MessengerService.Register<AfterResumeMessage>(this, (r, m) => InvokeAsync(() => { ViewModel?.Reload(); StateHasChanged(); }));
 	}
 
 	private void OnViewModelStateChanged()
 	{
 		InvokeAsync(StateHasChanged);
+	}
+
+	private void RefreshPhotos()
+	{
+		ViewModel?.RefreshCommand.Execute(null);
+		StateHasChanged();
 	}
 
 	private async Task GrantPermissionAsync()
@@ -481,6 +492,7 @@
 	private async Task CropPhotoAsync(CameraPhotoItemViewModel item)
 	{
 		await ViewModel.CropPhotoAsync(item);
+		StateHasChanged();
 	}
 
 	private async Task SharePhotoAsync(CameraPhotoItemViewModel item)

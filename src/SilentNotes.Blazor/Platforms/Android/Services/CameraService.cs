@@ -383,7 +383,10 @@ namespace SilentNotes.Platforms.Services
             {
             }
 
-            return result.OrderByDescending(p => p.CreatedAtUtc).ToList();
+            return result
+                .OrderByDescending(p => p.CreatedAtUtc)
+                .ThenByDescending(p => p.FileName, StringComparer.OrdinalIgnoreCase)
+                .ToList();
         }
 
         private static void AddPhotosFromDirectory(
@@ -430,6 +433,10 @@ namespace SilentNotes.Platforms.Services
                     height = Math.Max(0, options.OutHeight);
                 }
 
+                DateTime createdAtUtc = info.LastWriteTimeUtc > info.CreationTimeUtc
+                    ? info.LastWriteTimeUtc
+                    : info.CreationTimeUtc;
+
                 result.Add(new CameraPhotoModel
                 {
                     FileName = info.Name,
@@ -439,7 +446,7 @@ namespace SilentNotes.Platforms.Services
                     Width = width,
                     Height = height,
                     SizeBytes = info.Length,
-                    CreatedAtUtc = info.CreationTimeUtc,
+                    CreatedAtUtc = createdAtUtc,
                     PublicGalleryPath = IsPublicPicDirectory(dir)
                         ? filePath
                         : null,

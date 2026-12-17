@@ -2,6 +2,16 @@
 
 Collected from [GitHub Releases](https://github.com/e34e4/anote/releases).
 
+## Version 1.3.142 (v1.3.142)
+
+Date: 2026-12-17
+
+• Camera: automatically refresh the photo list (including delayed settle passes and immediate item insertion) after taking, saving, cropping, re-encoding, or converting photos/videos so newly created items always appear.
+• Camera: add a small manual Refresh button next to the photo count header to reload the photo list and thumbnails on demand.
+• Camera: sort Android photos using the newer of last-write/creation timestamps with a filename tie-breaker for reliable newest-first ordering.
+
+---
+
 ## Version 1.3.141 (v1.3.141)
 
 Date: 2026-12-17
