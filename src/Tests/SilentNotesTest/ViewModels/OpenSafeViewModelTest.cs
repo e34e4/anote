@@ -126,8 +126,27 @@ namespace AnoteTest.ViewModels
             Assert.IsTrue(Enumerable.SequenceEqual(originalDataKeyBeforeRencryption, reEncryptedDataKey)); // The original data is preserved
         }
 
+        [TestMethod]
+        public void ResetSafe_ForgetsBiometricSafePassword()
+        {
+            NoteRepositoryModel repository = new NoteRepositoryModel();
+            repository.Safes.Add(new SafeModel());
+            var biometric = new Mock<IBiometricUnlockService>();
+            Mock<IRepositoryStorageService> repositoryStorageService = new Mock<IRepositoryStorageService>();
+            repositoryStorageService.Setup(m => m.LoadRepositoryOrDefault(out repository));
+
+            OpenSafeViewModel viewModel = CreateMockedOpenSafeViewModel(
+                repositoryStorageService.Object,
+                CommonMocksAndStubs.SafeKeyService(),
+                biometricUnlock: biometric.Object);
+
+            viewModel.ResetSafeCommand.Execute(null);
+
+            biometric.Verify(m => m.DisableSafe(), Times.Once);
+        }
+
         private static OpenSafeViewModel CreateMockedOpenSafeViewModel(
-            IRepositoryStorageService repositoryStorageService, ISafeKeyService keyService, INavigationService navigationService = null)
+            IRepositoryStorageService repositoryStorageService, ISafeKeyService keyService, INavigationService navigationService = null, IBiometricUnlockService biometricUnlock = null)
         {
             if (navigationService == null)
                 navigationService = new Mock<INavigationService>().Object;
@@ -144,7 +163,8 @@ namespace AnoteTest.ViewModels
                 settingsService.Object,
                 repositoryStorageService,
                 keyService,
-                null);
+                null,
+                biometricUnlock);
         }
     }
 }

@@ -5,6 +5,7 @@ using System.Text;
 using System.Threading.Tasks;
 using Moq;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using SilentNotes;
 using SilentNotes.Models;
 using SilentNotes.Services;
 using SilentNotes.ViewModels;
@@ -100,6 +101,56 @@ namespace AnoteTest.ViewModels
             Assert.IsFalse(viewModel.Modifications.IsModified());
             viewModel.DeleteNotePermanentlyCommand.Execute(idToDelete);
             Assert.IsTrue(viewModel.Modifications.IsModified());
+        }
+
+        [TestMethod]
+        public void DeleteNotePermanently_ClearsSnapshots()
+        {
+            NoteRepositoryModel model = CreateTestRepository();
+            Guid idToDelete = new Guid("22222222-2222-2222-2222-222222222222");
+            Guid keptId = new Guid("11111111-1111-1111-1111-111111111111");
+            var snapshots = new Mock<INoteSnapshotService>();
+            Ioc.Instance.ClearInjected();
+            Ioc.Instance.AddInjected(snapshots.Object);
+            try
+            {
+                RecycleBinViewModel viewModel = CreateMockedRecycleBinViewModel(model);
+                viewModel.DeleteNotePermanentlyCommand.Execute(idToDelete);
+                snapshots.Verify(s => s.ClearSnapshots(idToDelete), Times.Once);
+                snapshots.Verify(s => s.ClearSnapshots(keptId), Times.Never);
+            }
+            finally
+            {
+                Ioc.Instance.ClearInjected();
+            }
+        }
+
+        [TestMethod]
+        public void EmptyRecycleBin_ClearsSnapshotsForRecycledNotesOnly()
+        {
+            NoteRepositoryModel model = CreateTestRepository();
+            model.Notes[0].InRecyclingBin = true;
+            model.Notes[1].InRecyclingBin = true;
+            model.Notes[2].InRecyclingBin = false;
+            Guid firstId = model.Notes[0].Id;
+            Guid secondId = model.Notes[1].Id;
+            Guid keptId = model.Notes[2].Id;
+
+            var snapshots = new Mock<INoteSnapshotService>();
+            Ioc.Instance.ClearInjected();
+            Ioc.Instance.AddInjected(snapshots.Object);
+            try
+            {
+                RecycleBinViewModel viewModel = CreateMockedRecycleBinViewModel(model);
+                viewModel.EmptyRecycleBinCommand.Execute(null);
+                snapshots.Verify(s => s.ClearSnapshots(firstId), Times.Once);
+                snapshots.Verify(s => s.ClearSnapshots(secondId), Times.Once);
+                snapshots.Verify(s => s.ClearSnapshots(keptId), Times.Never);
+            }
+            finally
+            {
+                Ioc.Instance.ClearInjected();
+            }
         }
 
         private static RecycleBinViewModel CreateMockedRecycleBinViewModel(NoteRepositoryModel repository, ISafeKeyService keyService = null)

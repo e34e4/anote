@@ -121,6 +121,20 @@ namespace SilentNotes.Platforms
             Task.Run(() =>
             {
                 _serviceProvider?.GetService<IClipboardHistoryService>()?.AddText(text, limit);
+                try
+                {
+                    _serviceProvider?.GetService<IAutomationRulesEngine>()?.Evaluate(
+                        AutomationTriggerTypes.ClipboardPatternMatch,
+                        new AutomationRuleContext
+                        {
+                            ClipboardText = text,
+                            AppendText = text,
+                            Source = "clipboard",
+                        });
+                }
+                catch (Exception)
+                {
+                }
                 ClipboardWidgetPersist.CacheLatestText(_context, text);
                 NotifyClipboardChanged();
                 try

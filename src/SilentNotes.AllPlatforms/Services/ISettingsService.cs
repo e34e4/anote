@@ -25,5 +25,23 @@ namespace SilentNotes.Services
         /// <param name="model">The settings to save.</param>
         /// <returns>Returns true if the settings could be saved, otherwise false.</returns>
         bool TrySaveSettingsToLocalDevice(SettingsModel model);
+
+        /// <summary>
+        /// Reads the settings file as stored on disk (secrets stay in their protected form).
+        /// </summary>
+        /// <returns>The file bytes, or null when the file is missing or cannot be read.</returns>
+        byte[] TryReadSettingsFile();
+
+        /// <summary>
+        /// Replaces the settings file and drops the in-memory cache so the next load reads the new bytes.
+        /// </summary>
+        /// <param name="content">The file content to store.</param>
+        /// <returns>True when the file was replaced.</returns>
+        bool TryReplaceSettingsFile(byte[] content);
+
+        /// <summary>
+        /// Drops the cached settings so the next load reads from disk.
+        /// </summary>
+        void ClearCache();
     }
 }

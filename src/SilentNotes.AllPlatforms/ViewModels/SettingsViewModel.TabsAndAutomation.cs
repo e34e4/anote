@@ -67,6 +67,88 @@ namespace SilentNotes.ViewModels
             set { SetProperty(ref _draftAutomationParam, value); }
         }
 
+        /// <summary>Gets or sets a value indicating whether the draft keyword is a regular expression.</summary>
+        public bool DraftAutomationUseRegex
+        {
+            get { return _draftAutomationUseRegex; }
+            set { SetProperty(ref _draftAutomationUseRegex, value); }
+        }
+
+        /// <summary>Gets or sets the draft sender or feed filter.</summary>
+        public string DraftAutomationSender
+        {
+            get { return _draftAutomationSender; }
+            set { SetProperty(ref _draftAutomationSender, value); }
+        }
+
+        /// <summary>Gets or sets the sample text used by Test rule.</summary>
+        public string AutomationTestSample
+        {
+            get { return _automationTestSample; }
+            set { SetProperty(ref _automationTestSample, value); }
+        }
+
+        /// <summary>Gets or sets the sample sender, feed, or contact used by Test rule.</summary>
+        public string AutomationTestSender
+        {
+            get { return _automationTestSender; }
+            set { SetProperty(ref _automationTestSender, value); }
+        }
+
+        /// <summary>Gets or sets a value indicating whether Test rule skips the action.</summary>
+        public bool AutomationTestDryRun
+        {
+            get { return _automationTestDryRun; }
+            set { SetProperty(ref _automationTestDryRun, value); }
+        }
+
+        /// <summary>Gets the message from the latest test.</summary>
+        public string AutomationTestMessage
+        {
+            get { return _automationTestMessage; }
+        }
+
+        /// <summary>Gets the recorded runs, newest first.</summary>
+        public IList<AutomationRuleRunModel> AutomationRunLog => Model.AutomationRunLog;
+
+        /// <summary>Gets a value indicating whether this device can schedule the daily agenda notification.</summary>
+        public bool CanScheduleAgendaNotifications
+        {
+            get { return _agendaScheduleService?.IsSupported == true; }
+        }
+
+        /// <summary>Gets local hours for the agenda notification picker.</summary>
+        public int[] AgendaHourOptions { get; } = Enumerable.Range(0, 24).ToArray();
+
+        /// <summary>Gets or sets whether the daily agenda notification is on.</summary>
+        public bool AgendaDailyNotificationEnabled
+        {
+            get { return Model.AgendaDailyNotificationEnabled; }
+            set
+            {
+                if (SetProperty(Model.AgendaDailyNotificationEnabled, value, (bool v) => Model.AgendaDailyNotificationEnabled = v))
+                {
+                    _settingsService.TrySaveSettingsToLocalDevice(Model);
+                    _agendaScheduleService?.Reschedule();
+                }
+            }
+        }
+
+        /// <summary>Gets or sets the local hour of the daily agenda notification.</summary>
+        public int AgendaNotificationHour
+        {
+            get { return Math.Clamp(Model.AgendaNotificationHour, 0, 23); }
+            set
+            {
+                int hour = Math.Clamp(value, 0, 23);
+                if (SetProperty(AgendaNotificationHour, hour, (int v) => Model.AgendaNotificationHour = v))
+                {
+                    _settingsService.TrySaveSettingsToLocalDevice(Model);
+                    _agendaScheduleService?.Reschedule();
+                }
+            }
+        }
+
         /// <summary>Gets the command that adds a draft automation rule.</summary>
         public ICommand AddAutomationRuleCommand { get; }
 
@@ -177,6 +259,10 @@ namespace SilentNotes.ViewModels
                 new DropdownItemViewModel { Value = AutomationTriggerTypes.AlarmDismissed, Description = "automation_trigger_alarm_dismissed" },
                 new DropdownItemViewModel { Value = AutomationTriggerTypes.TimerFinished, Description = "automation_trigger_timer" },
                 new DropdownItemViewModel { Value = AutomationTriggerTypes.RssKeywordMatch, Description = "automation_trigger_rss" },
+                new DropdownItemViewModel { Value = AutomationTriggerTypes.MissedCall, Description = "automation_trigger_missed_call" },
+                new DropdownItemViewModel { Value = AutomationTriggerTypes.CalendarEventStarting, Description = "automation_trigger_calendar" },
+                new DropdownItemViewModel { Value = AutomationTriggerTypes.ClipboardPatternMatch, Description = "automation_trigger_clipboard" },
+                new DropdownItemViewModel { Value = AutomationTriggerTypes.ContactFollowUpDue, Description = "automation_trigger_follow_up" },
             };
         }
 
@@ -189,6 +275,10 @@ namespace SilentNotes.ViewModels
                 new DropdownItemViewModel { Value = AutomationActionTypes.OpenRssTab, Description = "automation_action_open_rss" },
                 new DropdownItemViewModel { Value = AutomationActionTypes.AppendToNote, Description = "automation_action_append" },
                 new DropdownItemViewModel { Value = AutomationActionTypes.CreateNote, Description = "automation_action_create" },
+                new DropdownItemViewModel { Value = AutomationActionTypes.SaveUrlToBooky, Description = "automation_action_booky" },
+                new DropdownItemViewModel { Value = AutomationActionTypes.ForwardToTelegram, Description = "automation_action_telegram" },
+                new DropdownItemViewModel { Value = AutomationActionTypes.ForwardToMail, Description = "automation_action_mail" },
+                new DropdownItemViewModel { Value = AutomationActionTypes.RunAiSummaryIntoDailyNote, Description = "automation_action_ai_daily" },
             };
         }
 
@@ -204,14 +294,19 @@ namespace SilentNotes.ViewModels
                     : DraftAutomationName.Trim(),
                 TriggerType = DraftAutomationTrigger,
                 MatchKeyword = DraftAutomationKeyword?.Trim(),
+                MatchUseRegex = DraftAutomationUseRegex,
+                MatchSender = string.IsNullOrWhiteSpace(DraftAutomationSender) ? null : DraftAutomationSender.Trim(),
                 ActionType = DraftAutomationAction,
                 ActionParam = string.IsNullOrWhiteSpace(DraftAutomationParam) ? null : DraftAutomationParam.Trim(),
             };
             Model.AutomationRules.Add(rule);
             _settingsService.TrySaveSettingsToLocalDevice(Model);
+            _agendaScheduleService?.Reschedule();
             DraftAutomationName = string.Empty;
             DraftAutomationKeyword = string.Empty;
+            DraftAutomationSender = string.Empty;
             DraftAutomationParam = string.Empty;
+            DraftAutomationUseRegex = false;
             OnPropertyChanged(nameof(AutomationRules));
         }
 
@@ -221,6 +316,7 @@ namespace SilentNotes.ViewModels
                 return;
             Model.AutomationRules.Remove(rule);
             _settingsService.TrySaveSettingsToLocalDevice(Model);
+            _agendaScheduleService?.Reschedule();
             OnPropertyChanged(nameof(AutomationRules));
         }
 
@@ -230,7 +326,67 @@ namespace SilentNotes.ViewModels
                 return;
             args.Rule.Enabled = args.Enabled;
             _settingsService.TrySaveSettingsToLocalDevice(Model);
+            _agendaScheduleService?.Reschedule();
             OnPropertyChanged(nameof(AutomationRules));
+        }
+
+        /// <summary>Tests the draft rule without saving it.</summary>
+        public Task TestDraftAutomationRuleAsync()
+        {
+            if (string.IsNullOrWhiteSpace(DraftAutomationTrigger) || string.IsNullOrWhiteSpace(DraftAutomationAction))
+            {
+                _automationTestMessage = Language["automation_rule_test_missing"];
+                OnPropertyChanged(nameof(AutomationTestMessage));
+                return Task.CompletedTask;
+            }
+
+            var rule = new AutomationRuleModel
+            {
+                Name = string.IsNullOrWhiteSpace(DraftAutomationName)
+                    ? DraftAutomationTrigger + " → " + DraftAutomationAction
+                    : DraftAutomationName.Trim(),
+                TriggerType = DraftAutomationTrigger,
+                MatchKeyword = DraftAutomationKeyword?.Trim(),
+                MatchUseRegex = DraftAutomationUseRegex,
+                MatchSender = string.IsNullOrWhiteSpace(DraftAutomationSender) ? null : DraftAutomationSender.Trim(),
+                ActionType = DraftAutomationAction,
+                ActionParam = string.IsNullOrWhiteSpace(DraftAutomationParam) ? null : DraftAutomationParam.Trim(),
+                Enabled = true,
+            };
+            return TestAutomationRuleAsync(rule);
+        }
+
+        /// <summary>Tests a saved or draft rule against the sample fields.</summary>
+        public async Task TestAutomationRuleAsync(AutomationRuleModel rule)
+        {
+            if (rule == null)
+                return;
+            if (_automationRulesEngine == null)
+            {
+                _automationTestMessage = Language["automation_rule_test_unavailable"];
+                OnPropertyChanged(nameof(AutomationTestMessage));
+                OnPropertyChanged(nameof(AutomationRunLog));
+                return;
+            }
+
+            string text = AutomationTestSample ?? string.Empty;
+            string sender = AutomationTestSender ?? string.Empty;
+            var context = new AutomationRuleContext
+            {
+                AppendText = text,
+                SmsBody = text,
+                SmsPhone = sender,
+                FeedTitle = sender,
+                ClipboardText = text,
+                EventTitle = text,
+                ContactName = string.IsNullOrWhiteSpace(sender) ? text : sender,
+                CallerName = sender,
+                Source = sender,
+            };
+            AutomationRuleTestResult result = await _automationRulesEngine.TestAsync(rule, context, AutomationTestDryRun);
+            _automationTestMessage = result?.Detail ?? string.Empty;
+            OnPropertyChanged(nameof(AutomationTestMessage));
+            OnPropertyChanged(nameof(AutomationRunLog));
         }
 
         /// <summary>Resolves a localized label for a trigger type in the settings UI.</summary>

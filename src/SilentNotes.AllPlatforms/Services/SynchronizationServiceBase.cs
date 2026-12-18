@@ -155,7 +155,30 @@ namespace SilentNotes.Services
             finally
             {
                 _synchronizationState.StopSynchronizationState();
+                QueueSecondaryStoreSync(serviceProvider);
             }
+        }
+
+        /// <summary>
+        /// Refreshes Booky, the password vault, Abro tabs, and RSS after the notes startup sync.
+        /// The pass itself waits for an unmetered network and the user setting.
+        /// </summary>
+        private static void QueueSecondaryStoreSync(IServiceProvider serviceProvider)
+        {
+            if (serviceProvider == null)
+                return;
+
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    await BackgroundSecondarySync.RunAsync(serviceProvider, syncNotes: false).ConfigureAwait(false);
+                }
+                catch (Exception ex)
+                {
+                    System.Diagnostics.Debug.WriteLine("*** Secondary sync: " + ex.Message);
+                }
+            });
         }
 
         /// <inheritdoc/>
@@ -198,7 +221,7 @@ namespace SilentNotes.Services
         /// <param name="internetStateService">An internet state service.</param>
         /// <param name="settingsService">A settings service.</param>
         /// <returns>Returns true if the synchronization should be done, otherwise false.</returns>
-        protected static bool ShouldSynchronize(IInternetStateService internetStateService, ISettingsService settingsService)
+        protected internal static bool ShouldSynchronize(IInternetStateService internetStateService, ISettingsService settingsService)
         {
             SettingsModel settings = settingsService.LoadSettingsOrDefault();
             bool isLanStorage = string.Equals(
@@ -239,7 +262,7 @@ namespace SilentNotes.Services
         /// stay alive a short time longer than the app itself.
         /// </remarks>
         /// <returns>The story result, or null if the story didn't run to the end.</returns>
-        protected static async Task<StoryStepResult<SynchronizationStoryModel>> RunSilent(
+        protected internal static async Task<StoryStepResult<SynchronizationStoryModel>> RunSilent(
             ISettingsService settingsService,
             ILanguageService languageService,
             ICloudStorageClientFactory cloudStorageFactory,

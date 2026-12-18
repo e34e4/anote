@@ -1,0 +1,59 @@
+@using MudBlazor
+@using SilentNotes.Services
+
+@inject ILanguageService LanguageService
+@inject ISvgIconService IconService
+
+<MudOverlay Visible="Open" VisibleChanged="OpenChanged" AutoClose="false">
+	<MudCard Class="dialog">
+		<MudCardContent>
+			<MudTextField Value="@Title" ValueChanged="TitleChanged" T="string"
+				Label="Title" Immediate="true" Style="width:400px"></MudTextField>
+			<MudTextField Value="@Url" ValueChanged="UrlChanged" T="string"
+				Label="Url" spellcheck="false"
+				AdornmentIcon="@IconService.GetSvgLink(IconNames.Delete)" AdornmentColor="Color.Secondary" OnAdornmentClick="ClearUrlAsync" Adornment="Adornment.End"
+				Immediate="true" Style="width:400px"></MudTextField>
+		</MudCardContent>
+		<MudCardActions Class="justify-end gap-x-2">
+			<MudButton OnClick="CloseAsync" Variant="Variant.Text" Color="Color.Default">@LanguageService["cancel"]</MudButton>
+			<MudButton OnClick="@(() => OnOpenLink.InvokeAsync(Url))" Variant="Variant.Text" Color="Color.Default" EndIcon="@Icons.Material.Filled.OpenInNew">@LanguageService["note_open_link"]</MudButton>
+			<MudButton OnClick="@(() => OnOk.InvokeAsync())" Variant="Variant.Text" Color="Color.Primary">@LanguageService["ok"]</MudButton>
+		</MudCardActions>
+	</MudCard>
+</MudOverlay>
+
+@code {
+	[Parameter]
+	public bool Open { get; set; }
+
+	[Parameter]
+	public EventCallback<bool> OpenChanged { get; set; }
+
+	[Parameter]
+	public string Title { get; set; }
+
+	[Parameter]
+	public EventCallback<string> TitleChanged { get; set; }
+
+	[Parameter]
+	public string Url { get; set; }
+
+	[Parameter]
+	public EventCallback<string> UrlChanged { get; set; }
+
+	[Parameter]
+	public EventCallback<string> OnOpenLink { get; set; }
+
+	[Parameter]
+	public EventCallback OnOk { get; set; }
+
+	private Task CloseAsync()
+	{
+		return OpenChanged.InvokeAsync(false);
+	}
+
+	private Task ClearUrlAsync()
+	{
+		return UrlChanged.InvokeAsync(null);
+	}
+}

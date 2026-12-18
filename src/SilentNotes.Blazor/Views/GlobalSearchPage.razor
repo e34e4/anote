@@ -402,6 +402,9 @@
 					Navigation.NavigateTo(route);
 				break;
 			}
+			case CommandPaletteActionId.OpenAgenda:
+				Navigation.NavigateTo(RouteNames.Agenda);
+				break;
 			case CommandPaletteActionId.ScanQr:
 			{
 				TabIntentRequest.Pending = new TabIntentRequest

@@ -37,8 +37,12 @@ namespace SilentNotes.Platforms
 
         private EditText _pinOrPassword;
         private IPasswordVaultService _vault;
+        private IBiometricUnlockService _biometric;
+        private BiometricSecretStore _biometricStore;
         private string _packageName;
         private string _webDomain;
+        private bool _autoPrompted;
+        private bool _unlockInProgress;
 
         /// <inheritdoc/>
         protected override void OnCreate(Bundle savedInstanceState)
@@ -47,7 +51,7 @@ namespace SilentNotes.Platforms
 
             _packageName = Intent?.GetStringExtra(ExtraPackageName);
             _webDomain = Intent?.GetStringExtra(ExtraWebDomain);
-            _vault = ResolveVault();
+            ResolveServices();
 
             var layout = new LinearLayout(this) { Orientation = Orientation.Vertical };
             int pad = (int)(16 * Resources.DisplayMetrics.Density);
@@ -57,6 +61,13 @@ namespace SilentNotes.Platforms
             title.Text = "Unlock aNote vault";
             title.SetTextSize(global::Android.Util.ComplexUnitType.Sp, 18);
             layout.AddView(title);
+
+            if (_biometric != null && _biometric.HasVaultSecret)
+            {
+                var biometricButton = new global::Android.Widget.Button(this) { Text = "Unlock with fingerprint or face" };
+                biometricButton.Click += async (_, __) => await TryBiometricUnlockAsync();
+                layout.AddView(biometricButton);
+            }
 
             _pinOrPassword = new EditText(this);
             _pinOrPassword.InputType = InputTypes.ClassText | InputTypes.TextVariationPassword;
@@ -76,6 +87,55 @@ namespace SilentNotes.Platforms
             layout.AddView(cancelButton);
 
             SetContentView(layout);
+        }
+
+        /// <inheritdoc/>
+        protected override async void OnResume()
+        {
+            base.OnResume();
+            if (_autoPrompted || _vault == null || _vault.IsUnlocked || _biometric == null || !_biometric.HasVaultSecret)
+                return;
+            _autoPrompted = true;
+            await TryBiometricUnlockAsync();
+        }
+
+        /// <inheritdoc/>
+        protected override void OnDestroy()
+        {
+            _biometricStore?.ClearPromptHost(this);
+            base.OnDestroy();
+        }
+
+        private async Task TryBiometricUnlockAsync()
+        {
+            if (_unlockInProgress || _biometric == null || _vault == null || _vault.IsUnlocked)
+                return;
+            _unlockInProgress = true;
+            try
+            {
+                BiometricAuthStatus status = await _biometric.TryUnlockVaultAsync(new BiometricPromptText
+                {
+                    Title = "Unlock aNote",
+                    Description = "Confirm your fingerprint or face",
+                    Cancel = "Use password",
+                });
+                if (_vault.IsUnlocked || status == BiometricAuthStatus.Success)
+                {
+                    SetResult(Result.Ok, new Intent());
+                    Finish();
+                    return;
+                }
+                if (status == BiometricAuthStatus.KeyInvalidated)
+                    Toast.MakeText(this, "Fingerprint changed. Enter your password.", ToastLength.Long).Show();
+                else if (status == BiometricAuthStatus.SecretRejected)
+                    Toast.MakeText(this, "Saved biometric unlock no longer matches. Enter your password.", ToastLength.Long).Show();
+                else if (status == BiometricAuthStatus.Lockout)
+                    Toast.MakeText(this, "Too many attempts. Enter your password.", ToastLength.Long).Show();
+            }
+            finally
+            {
+                _unlockInProgress = false;
+            }
         }
 
         private void TryUnlock()
@@ -111,27 +171,43 @@ namespace SilentNotes.Platforms
             Finish();
         }
 
-        private IPasswordVaultService ResolveVault()
+        private void ResolveServices()
         {
             try
             {
-                return Ioc.Instance.GetService<IPasswordVaultService>();
+                _vault = Ioc.Instance.GetService<IPasswordVaultService>();
+                _biometric = Ioc.Instance.GetService<IBiometricUnlockService>();
+                _biometricStore = Ioc.Instance.GetService<IBiometricSecretStore>() as BiometricSecretStore;
+                if (_vault != null)
+                {
+                    _biometricStore?.SetPromptHost(this);
+                    return;
+                }
             }
             catch
             {
-                try
-                {
-                    var services = new ServiceCollection();
-                    MauiProgram.RegisterSharedServices(services);
-                    MauiProgram.RegisterPlatformServices(services);
-                    var provider = services.BuildServiceProvider();
-                    provider.GetService<IAppContextService>()?.InitializeWithContextOnly(this);
-                    return provider.GetService<IPasswordVaultService>();
-                }
-                catch
-                {
-                    return null;
-                }
+                _vault = null;
+                _biometric = null;
+                _biometricStore = null;
+            }
+
+            try
+            {
+                var services = new ServiceCollection();
+                MauiProgram.RegisterSharedServices(services);
+                MauiProgram.RegisterPlatformServices(services);
+                ServiceProvider provider = services.BuildServiceProvider();
+                provider.GetService<IAppContextService>()?.InitializeWithContextOnly(this);
+                _vault = provider.GetService<IPasswordVaultService>();
+                _biometric = provider.GetService<IBiometricUnlockService>();
+                _biometricStore = provider.GetService<IBiometricSecretStore>() as BiometricSecretStore;
+                _biometricStore?.SetPromptHost(this);
+            }
+            catch
+            {
+                _vault = null;
+                _biometric = null;
+                _biometricStore = null;
             }
         }
     }

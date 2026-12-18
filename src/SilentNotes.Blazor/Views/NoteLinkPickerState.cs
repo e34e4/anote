@@ -8,7 +8,7 @@ namespace SilentNotes.Views
     /// <summary>
     /// A single entry in the "insert link" picker of the note editor.
     /// </summary>
-    internal class NoteLinkPickerEntry
+    public class NoteLinkPickerEntry
     {
         /// <summary>Gets or sets the display title.</summary>
         public string Title { get; set; }

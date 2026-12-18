@@ -31,6 +31,9 @@ namespace SilentNotes.Services
 
     /// <summary>
     /// Stores lightweight local version snapshots per note so accidental edits can be recovered.
+    /// Snapshot files are encrypted at rest with a per-note key. That key is protected with
+    /// <see cref="IDataProtectionService"/>, the same way attachment keys are protected for notes
+    /// that are not inside a safe.
     /// </summary>
     public interface INoteSnapshotService
     {

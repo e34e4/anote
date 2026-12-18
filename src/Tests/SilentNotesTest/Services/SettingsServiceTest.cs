@@ -146,6 +146,46 @@ namespace AnoteTest.Services
             fileService.Verify(m => m.TrySerializeAndSave(It.IsAny<string>(), It.IsAny<SettingsModel>()), Times.Once);
         }
 
+        [TestMethod]
+        public void ManualBackupPasswordIsDeviceProtected()
+        {
+            XDocument xml = null;
+            SettingsModel saved = null;
+            Mock<IXmlFileService> fileService = new Mock<IXmlFileService>();
+            fileService
+                .Setup(m => m.TryLoad(It.IsAny<string>(), out xml))
+                .Returns(false);
+            fileService
+                .Setup(m => m.TrySerializeAndSave(It.IsAny<string>(), It.IsAny<object>()))
+                .Callback<string, object>((path, model) => saved = (SettingsModel)model)
+                .Returns(true);
+            Mock<IDataProtectionService> protection = new Mock<IDataProtectionService>();
+            protection
+                .Setup(m => m.Protect(It.Is<byte[]>(p => Encoding.UTF8.GetString(p) == "secret-pass")))
+                .Returns("protected-secret");
+            protection
+                .Setup(m => m.Unprotect("protected-secret"))
+                .Returns(Encoding.UTF8.GetBytes("secret-pass"));
+
+            SettingsServiceBase service = new TestableService(fileService.Object, protection.Object);
+            SettingsModel settings = service.LoadSettingsOrDefault();
+            settings.ManualBackupPassword = "secret-pass";
+            Assert.IsTrue(service.TrySaveSettingsToLocalDevice(settings));
+            Assert.AreEqual("protected-secret", saved.SerializeableManualBackupPassword);
+
+            XDocument stored = XmlUtils.SerializeToXmlDocument(saved);
+            Assert.IsFalse(stored.ToString().Contains("secret-pass", StringComparison.Ordinal));
+            Assert.IsTrue(stored.ToString().Contains("protected-secret", StringComparison.Ordinal));
+
+            Mock<IXmlFileService> reloadFiles = new Mock<IXmlFileService>();
+            reloadFiles
+                .Setup(m => m.TryLoad(It.IsAny<string>(), out stored))
+                .Returns(true);
+            SettingsServiceBase reloaded = new TestableService(reloadFiles.Object, protection.Object);
+            SettingsModel loaded = reloaded.LoadSettingsOrDefault();
+            Assert.AreEqual("secret-pass", loaded.ManualBackupPassword);
+        }
+
         /// <summary>
         /// Make abstract class testable
         /// </summary>

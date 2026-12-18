@@ -8,4 +8,6 @@
     <string name="widget_label">aNote widget</string>
     <string name="widget_clipboard_label">aNote clipboard</string>
     <string name="widget_clipboard_description">Latest clipboard snippet with quick save to Scratchpad</string>
+    <string name="widget_agenda_label">aNote agenda</string>
+    <string name="widget_agenda_description">Today\'s events, due notes, and contact follow-ups</string>
 </resources>

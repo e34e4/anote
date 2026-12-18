@@ -10,6 +10,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.Windows.AppLifecycle;
 using SilentNotes.Services;
 using SilentNotes.Stories.SynchronizationStory;
+using SilentNotes.Workers;
 using Windows.ApplicationModel.Activation;
 using Windows.Graphics;
 
@@ -27,6 +28,15 @@ namespace SilentNotes.Platforms
         internal void OnWindowCreated(Microsoft.UI.Xaml.Window window)
         {
             _window = window;
+            try
+            {
+                Ioc.Instance.GetService<IManualBackupScheduleService>()?.EnsureScheduled();
+                Ioc.Instance.GetService<ISecondaryBackgroundSyncSchedule>()?.EnsureScheduled();
+            }
+            catch (Exception ex)
+            {
+                AnoteFileLog.Warn("Lifecycle", "Backup schedule failed on startup", ex);
+            }
             AdjustWindowSizeInDemoMode(window);
             window.VisibilityChanged += OnVisibilityChanged;
             window.AppWindow.Closing += OnClosing;

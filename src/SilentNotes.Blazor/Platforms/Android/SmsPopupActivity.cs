@@ -174,33 +174,23 @@ namespace SilentNotes
             card.AddView(scrollView, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MatchParent, 0, 1f));
 
-            var openBtn = new TextView(this)
-            {
-                Text = "Open in aNote",
-                TextSize = 13f,
-                Gravity = GravityFlags.Center,
-            };
-            openBtn.SetTypeface(Typeface.DefaultBold, TypefaceStyle.Bold);
-            openBtn.SetTextColor(Color.ParseColor("#0B1120"));
-            openBtn.SetPadding((int)(12 * density), (int)(8 * density), (int)(12 * density), (int)(8 * density));
-            var openBg = new GradientDrawable();
-            openBg.SetColor(Color.ParseColor("#38BDF8"));
-            openBg.SetCornerRadius(10 * density);
-            openBtn.Background = openBg;
-            openBtn.Click += (s, e) =>
-            {
-                OpenConversationInMainApp(this, threadId, address);
-                Finish();
-            };
-            var openParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent)
-            {
-                TopMargin = (int)(8 * density),
-            };
-            card.AddView(openBtn, openParams);
+            SmsPopupActions.AppendQuickActions(
+                this,
+                card,
+                density,
+                threadId,
+                address,
+                body,
+                onOpen: () =>
+                {
+                    OpenConversationInMainApp(this, threadId, address);
+                    Finish();
+                },
+                onReplyFocus: null,
+                onReplyFinished: null);
 
-            int cardW = (int)Math.Min(screenW * 0.90f, 380 * density);
-            int cardH = (int)Math.Min(screenH * 0.45f, 300 * density);
+            int cardW = (int)Math.Min(screenW * 0.90f, 400 * density);
+            int cardH = (int)Math.Min(screenH * 0.72f, 440 * density);
             var cardParams = new FrameLayout.LayoutParams(cardW, cardH)
             {
                 Gravity = GravityFlags.Center,
@@ -236,6 +226,11 @@ namespace SilentNotes
 
         internal static void CopyToClipboard(Context context, string text)
         {
+            CopyToClipboard(context, text, "Copied");
+        }
+
+        internal static void CopyToClipboard(Context context, string text, string toast)
+        {
             if (context == null || string.IsNullOrEmpty(text))
                 return;
 
@@ -245,7 +240,7 @@ namespace SilentNotes
                 if (clipboard != null)
                 {
                     clipboard.PrimaryClip = ClipData.NewPlainText("SMS", text);
-                    AnoteToast.Show(context, "Copied", FeedbackSeverity.Info);
+                    AnoteToast.Show(context, string.IsNullOrEmpty(toast) ? "Copied" : toast, FeedbackSeverity.Info);
                 }
             }
             catch (Exception)

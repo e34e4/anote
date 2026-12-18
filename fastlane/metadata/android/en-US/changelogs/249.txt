@@ -1,0 +1,3 @@
+• Notes: backlinks, find and replace, templates (daily journal, checklist, meeting, project brief), and local version history to undo accidental edits.
+• Search: command palette (prefix >) to jump to a tab or run an action. Search also covers contacts, calendar, SMS, call history, and AI chats.
+• Settings: hide unused main tabs (Notes stays visible). Sync status includes the LAN bridge. Sync all runs notes, bookmarks, clipboard, the password vault, and Abro tabs.

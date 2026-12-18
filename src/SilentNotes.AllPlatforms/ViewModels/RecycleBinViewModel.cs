@@ -132,6 +132,7 @@ namespace SilentNotes.ViewModels
                     Model.DeletedNotes.AddIdOrRefreshDeletedAt(note.Id);
                     Model.Notes.Remove(note);
                     TryDeleteAttachments(note.Id);
+                    TryClearSnapshots(note.Id);
                 }
             }
             _messengerService.Send(new RedrawCurrentPageMessage());
@@ -170,6 +171,7 @@ namespace SilentNotes.ViewModels
                 Model.Notes.Remove(viewModel.Model);
                 RecycledNotes.Remove(viewModel);
                 TryDeleteAttachments(noteId);
+                TryClearSnapshots(noteId);
             }
             OnPropertyChanged("Notes");
         }
@@ -179,6 +181,17 @@ namespace SilentNotes.ViewModels
             try
             {
                 Ioc.Instance.GetService<INoteAttachmentService>()?.DeleteAllAttachments(noteId);
+            }
+            catch (Exception)
+            {
+            }
+        }
+
+        private static void TryClearSnapshots(Guid noteId)
+        {
+            try
+            {
+                Ioc.Instance.GetService<INoteSnapshotService>()?.ClearSnapshots(noteId);
             }
             catch (Exception)
             {

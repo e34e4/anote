@@ -710,17 +710,24 @@ namespace SilentNotes.ViewModels
         }
 
         /// <summary>
-        /// Gets the command which creates a new note pre-populated from a built-in template id.
+        /// Gets the command which creates a new note pre-populated from a template id.
         /// </summary>
         public ICommand NewNoteFromTemplateCommand { get; private set; }
+
+        /// <summary>Returns the built-in templates followed by the user's custom templates.</summary>
+        public IReadOnlyList<NoteTemplateDefinition> GetNoteTemplates()
+        {
+            return NoteTemplateCatalog.GetAll(_settingsService.LoadSettingsOrDefault()?.CustomNoteTemplates);
+        }
 
         private void NewNoteFromTemplate(string templateId)
         {
             ClearFilter();
 
+            SettingsModel settings = _settingsService.LoadSettingsOrDefault();
             NoteModel noteModel = new NoteModel();
-            noteModel.BackgroundColorHex = _settingsService.LoadSettingsOrDefault().DefaultNoteColorHex;
-            if (!NoteTemplateCatalog.ApplyToNewNote(noteModel, templateId, DateTime.Now))
+            noteModel.BackgroundColorHex = settings.DefaultNoteColorHex;
+            if (!NoteTemplateCatalog.ApplyToNewNote(noteModel, templateId, DateTime.Now, settings.CustomNoteTemplates))
                 noteModel.NoteType = NoteType.Text;
 
             var noteViewModel = new NoteViewModelReadOnly(
@@ -823,6 +830,9 @@ namespace SilentNotes.ViewModels
             if ((note != null) && (oldestOpenSafe != null))
             {
                 note.Model.SafeId = oldestOpenSafe.Id;
+                // Snapshots keep unlocked HTML. Delete them as soon as the note enters a safe,
+                // before locking, so a failure while encrypting the note cannot leave them behind.
+                TryClearSnapshots(note.Id);
                 note.Model.HtmlContent = note.Lock(note.UnlockedHtmlContent);
                 note.Model.RefreshModifiedAt();
             }
@@ -857,6 +867,10 @@ namespace SilentNotes.ViewModels
                 List<string> allTags = _model.CollectActiveTags();
                 foreach (NoteModel note in _model.Notes)
                 {
+                    // Covers notes already in a safe, including ones that became protected through sync.
+                    if (note.SafeId != null)
+                        TryClearSnapshots(note.Id);
+
                     var noteViewModel = new NoteViewModelReadOnly(
                         note,
                         _searchableTextConverter,
@@ -928,6 +942,17 @@ namespace SilentNotes.ViewModels
             NoteMover.AdjustPinStatusAfterMoving(AllNotes, notePositions.NewAllNotesPos);
             _model.RefreshOrderModifiedAt();
             _messengerService.Send(new BringNoteIntoViewMessage(SelectedOrderNote.Id, true));
+        }
+
+        private static void TryClearSnapshots(Guid noteId)
+        {
+            try
+            {
+                Ioc.Instance.GetService<INoteSnapshotService>()?.ClearSnapshots(noteId);
+            }
+            catch (Exception)
+            {
+            }
         }
     }
 }

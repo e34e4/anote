@@ -44,6 +44,12 @@ namespace SilentNotes.Services
         /// <summary>Locks the vault and clears secrets from memory.</summary>
         void Lock();
 
+        /// <summary>
+        /// Copies the in-memory master password. The caller must dispose it.
+        /// Returns false when the vault is locked.
+        /// </summary>
+        bool TryCopyMasterPassword(out SecureString masterPassword);
+
         /// <summary>Persists the current vault to the encrypted file (must be unlocked).</summary>
         bool Save();
 

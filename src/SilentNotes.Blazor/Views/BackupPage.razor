@@ -10,6 +10,8 @@
 @inject ISettingsService SettingsService
 @inject IFeedbackService FeedbackService
 @inject IManualBackupService BackupService
+@inject IFilePickerService FilePickerService
+@inject IManualBackupScheduleService ScheduleService
 @inject INavigationService Navigation
 
 <MudAppBar Class="flex-none" Fixed="true" Dense="true" WrapContent="false">
@@ -32,29 +34,61 @@
 					<MudText Typo="Typo.caption" Class="mud-text-secondary">@LanguageService["backup_folder_hint"]</MudText>
 				</div>
 
+				<div><MudIcon Icon="@Icons.Material.Filled.Lock" Color="Color.Secondary" /></div>
+				<div>
+					<MudSwitch @bind-Value="ViewModel.Encrypt" Color="Color.Primary" Label="@LanguageService["backup_encrypt"]" />
+					<MudText Typo="Typo.caption" Class="mud-text-secondary">@LanguageService["backup_encrypt_hint"]</MudText>
+					@if (ViewModel.Encrypt)
+					{
+						<MudTextField @bind-Value="ViewModel.Password" Label="@LanguageService["backup_password"]"
+							InputType="InputType.Password" Variant="Variant.Outlined" Immediate="true" Class="mt-2" />
+						<MudText Typo="Typo.caption" Class="mud-text-secondary">@LanguageService["backup_password_hint"]</MudText>
+					}
+				</div>
+
+				<div><MudIcon Icon="@Icons.Material.Filled.Schedule" Color="Color.Secondary" /></div>
+				<div>
+					<MudSwitch @bind-Value="ViewModel.ScheduleEnabled" Color="Color.Primary" Label="@LanguageService["backup_schedule"]" />
+					<MudText Typo="Typo.caption" Class="mud-text-secondary">@LanguageService["backup_schedule_hint"]</MudText>
+					<MudNumericField T="int" @bind-Value="ViewModel.IntervalHours" Label="@LanguageService["backup_interval_hours"]"
+						Variant="Variant.Outlined" Min="1" Max="8760" Immediate="true" Class="mt-2" />
+					<MudNumericField T="int" @bind-Value="ViewModel.RetentionCount" Label="@LanguageService["backup_retention"]"
+						Variant="Variant.Outlined" Min="0" Max="1000" Immediate="true" Class="mt-2" />
+					<MudText Typo="Typo.caption" Class="mud-text-secondary">@LanguageService["backup_retention_hint"]</MudText>
+					@if (!string.IsNullOrWhiteSpace(ViewModel.LastRunText))
+					{
+						<MudText Typo="Typo.caption" Class="mt-1">@ViewModel.LastRunText</MudText>
+					}
+				</div>
+
 				<div></div>
 				<div>
-					<MudStack Row="true" Spacing="2" Class="mt-2">
+					<MudStack Row="true" Spacing="2" Class="mt-2" Wrap="Wrap.Wrap">
 						<MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Save"
 							Disabled="@ViewModel.IsBusy" OnClick="@(() => ViewModel.CreateBackupCommand.Execute(null))">
 							@LanguageService["backup_create_now"]
+						</MudButton>
+						<MudButton Variant="Variant.Outlined" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Schedule"
+							Disabled="@ViewModel.IsBusy" OnClick="@(() => ViewModel.SaveScheduleCommand.Execute(null))">
+							@LanguageService["backup_schedule_save"]
 						</MudButton>
 						<MudButton Variant="Variant.Text" Color="Color.Default" StartIcon="@Icons.Material.Filled.RestartAlt"
 							OnClick="@(() => ViewModel.ResetFolderCommand.Execute(null))">
 							@LanguageService["backup_folder_default"]
 						</MudButton>
 					</MudStack>
-					@if (ViewModel.IsBusy)
-					{
-						<MudProgressLinear Indeterminate="true" Color="Color.Primary" Class="mt-3" />
-					}
 				</div>
 			</div>
+
+			@if (ViewModel.IsBusy)
+			{
+				<MudProgressLinear Indeterminate="true" Color="Color.Primary" Class="mt-3" />
+			}
 
 			@if (!string.IsNullOrWhiteSpace(ViewModel.StatusText))
 			{
 				<MudPaper Class="px-3 py-2 mt-4" Elevation="1">
-					<MudText Typo="Typo.body2">@ViewModel.StatusText</MudText>
+					<MudText Typo="Typo.body2" Style="white-space: pre-wrap;">@ViewModel.StatusText</MudText>
 				</MudPaper>
 			}
 
@@ -68,6 +102,52 @@
 					}
 				</MudPaper>
 			}
+
+			@if (ViewModel.RecentBackups.Count > 0)
+			{
+				<h2 class="h-colored mt-8">@LanguageService["backup_recent"]</h2>
+				<MudPaper Class="px-3 py-2" Elevation="1">
+					@foreach (ManualBackupEntry entry in ViewModel.RecentBackups)
+					{
+						<MudButton Variant="Variant.Text" Color="Color.Primary" Class="px-0 d-block"
+							OnClick="@(() => ViewModel.SelectBackup(entry.Path))">
+							@entry.Name
+						</MudButton>
+					}
+				</MudPaper>
+			}
+
+			<h2 class="h-colored mt-8">@LanguageService["backup_restore_title"]</h2>
+			<p class="mud-text-secondary">@LanguageService["backup_restore_desc"]</p>
+			<div class="css-grid mt-4">
+				<div><MudIcon Icon="@Icons.Material.Filled.Restore" Color="Color.Secondary" /></div>
+				<div>
+					<label for="RestoreSource">@LanguageService["backup_restore_source"]</label>
+					<MudTextField id="RestoreSource" @bind-Value="ViewModel.RestoreSource" Variant="Variant.Outlined" Immediate="true" />
+					@if (ViewModel.CanPickArchive)
+					{
+						<MudButton Variant="Variant.Text" Color="Color.Primary" Class="px-0 mt-1" StartIcon="@Icons.Material.Filled.AttachFile"
+							Disabled="@ViewModel.IsBusy" OnClick="@(() => ViewModel.PickArchiveCommand.Execute(null))">
+							@LanguageService["backup_restore_pick"]
+						</MudButton>
+					}
+					<MudTextField @bind-Value="ViewModel.RestorePassword" Label="@LanguageService["backup_restore_password"]"
+						InputType="InputType.Password" Variant="Variant.Outlined" Immediate="true" Class="mt-2" />
+					<MudSelect T="string" @bind-Value="ViewModel.RestoreMode" Label="@LanguageService["backup_restore_mode"]"
+						Variant="Variant.Outlined" Class="mt-2">
+						<MudSelectItem T="string" Value="@("merge")">@LanguageService["backup_restore_merge"]</MudSelectItem>
+						<MudSelectItem T="string" Value="@("replace")">@LanguageService["backup_restore_replace"]</MudSelectItem>
+					</MudSelect>
+					@if (ViewModel.RestoreMode == "replace")
+					{
+						<MudText Typo="Typo.caption" Class="mud-text-secondary">@LanguageService["backup_restore_replace_hint"]</MudText>
+					}
+					<MudButton Variant="Variant.Filled" Color="Color.Secondary" StartIcon="@Icons.Material.Filled.Restore" Class="mt-3"
+						Disabled="@ViewModel.IsBusy" OnClick="@(() => ViewModel.RestoreCommand.Execute(null))">
+						@LanguageService["backup_restore_now"]
+					</MudButton>
+				</div>
+			</div>
 		</div>
 	</MudContainer>
 </MudMainContent>
@@ -76,7 +156,13 @@
 	protected override void OnInitialized()
 	{
 		BackRoute = RouteNames.Settings;
-		ViewModel = new BackupViewModel(BackupService, SettingsService, FeedbackService, LanguageService);
+		ViewModel = new BackupViewModel(
+			BackupService,
+			SettingsService,
+			FeedbackService,
+			LanguageService,
+			FilePickerService,
+			ScheduleService);
 	}
 
 	private BackupViewModel ViewModel { get; set; }

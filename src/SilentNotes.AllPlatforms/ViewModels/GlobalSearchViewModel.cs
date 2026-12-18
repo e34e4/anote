@@ -674,6 +674,14 @@ namespace SilentNotes.ViewModels
                 },
                 new CommandPaletteAction
                 {
+                    Id = CommandPaletteActionId.OpenAgenda,
+                    Emoji = "📅",
+                    Title = L("command_palette_agenda", "Agenda"),
+                    Detail = L("command_palette_agenda_desc", "Today's events, due notes, and follow-ups"),
+                    Keywords = "agenda today due follow calendar events overdue reminder",
+                },
+                new CommandPaletteAction
+                {
                     Id = CommandPaletteActionId.ScanQr,
                     Emoji = "🔳",
                     Title = L("command_palette_scan_qr", "Scan QR"),
@@ -1471,6 +1479,7 @@ namespace SilentNotes.ViewModels
         NewNote,
         NewChecklist,
         DailyJournal,
+        OpenAgenda,
         ScanQr,
         ToggleLanBridge,
         BackupNow,

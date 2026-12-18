@@ -1,0 +1,279 @@
+@using MudBlazor
+@using SilentNotes.Models
+@using SilentNotes.Services
+@using SilentNotes.Workers
+
+@inject ILanguageService LanguageService
+@inject ISettingsService SettingsService
+@inject IFeedbackService FeedbackService
+
+<MudOverlay Visible="Open" VisibleChanged="OnVisibleChanged" AutoClose="true">
+	<MudCard Style="width: 480px; max-width: 94vw;">
+		<MudCardContent>
+			<MudText Typo="Typo.subtitle2" Class="mb-2">@LanguageService["note_insert_template"]</MudText>
+			<MudText Typo="Typo.caption" Class="mud-text-secondary mb-2">@LanguageService["note_template_insert_hint"]</MudText>
+
+			<MudText Typo="Typo.caption" Class="mb-1" Style="font-weight:600;">@LanguageService["note_template_builtin"]</MudText>
+			<div style="max-height: 220px; overflow-y: auto;">
+				@foreach (NoteTemplateDefinition template in BuiltInTemplates())
+				{
+					<div class="pa-2" style="cursor:pointer; border-bottom:1px solid #333333;"
+						@onclick="@(async () => await ApplyAsync(template))">
+						<MudText Typo="Typo.body2">@template.ResolveName(key => LanguageService[key])</MudText>
+						<MudText Typo="Typo.caption" Class="mud-text-secondary">@template.ResolveDescription(key => LanguageService[key])</MudText>
+					</div>
+				}
+			</div>
+
+			@if (CustomTemplates().Count > 0)
+			{
+				<MudText Typo="Typo.caption" Class="mt-3 mb-1" Style="font-weight:600;">@LanguageService["note_template_custom"]</MudText>
+				<div style="max-height: 220px; overflow-y: auto;">
+					@foreach (NoteTemplateDefinition template in CustomTemplates())
+					{
+						<div class="d-flex align-center" style="border-bottom:1px solid #333333;" @key="template.Id">
+							<div class="pa-2" style="flex-grow:1; cursor:pointer; overflow:hidden;"
+								@onclick="@(async () => await ApplyAsync(template))">
+								<MudText Typo="Typo.body2" Style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">@template.ResolveName(key => LanguageService[key])</MudText>
+								<MudText Typo="Typo.caption" Class="mud-text-secondary">@template.ResolveDescription(key => LanguageService[key])</MudText>
+							</div>
+							<MudIconButton Icon="@Icons.Material.Filled.Edit" Size="Size.Small" title="@LanguageService["note_template_editor_edit"]"
+								OnClick="@(() => BeginEdit(template))" />
+							<MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small" Color="Color.Error" title="@LanguageService["delete"]"
+								OnClick="@(() => DeleteAsync(template))" />
+						</div>
+					}
+				</div>
+			}
+
+			@if (_editorOpen)
+			{
+				<MudText Typo="Typo.subtitle2" Class="mt-3 mb-2">@(string.IsNullOrEmpty(_draftId) ? LanguageService["note_template_editor_new"] : LanguageService["note_template_editor_edit"])</MudText>
+				<MudTextField @bind-Value="_draftName" Immediate="true" Margin="Margin.Dense" Variant="Variant.Outlined"
+					Label="@LanguageService["note_template_name"]" MaxLength="80" />
+				<MudTextField @bind-Value="_draftDescription" Immediate="true" Margin="Margin.Dense" Variant="Variant.Outlined"
+					Label="@LanguageService["note_template_description"]" MaxLength="200" Class="mt-2" />
+				<MudTextField @bind-Value="_draftTag" Immediate="true" Margin="Margin.Dense" Variant="Variant.Outlined"
+					Label="@LanguageService["note_template_tag"]" MaxLength="40" Class="mt-2" />
+				<MudSelect T="NoteType" @bind-Value="_draftNoteType" Margin="Margin.Dense" Variant="Variant.Outlined" Dense="true"
+					Label="@LanguageService["note_template_type"]" Class="mt-2">
+					<MudSelectItem T="NoteType" Value="NoteType.Text">@LanguageService["note_type_text"]</MudSelectItem>
+					<MudSelectItem T="NoteType" Value="NoteType.Checklist">@LanguageService["note_type_checklist"]</MudSelectItem>
+				</MudSelect>
+				<MudTextField @bind-Value="_draftHtml" Immediate="true" Margin="Margin.Dense" Variant="Variant.Outlined" Lines="6"
+					Label="@LanguageService["note_template_content"]" Class="mt-2" />
+				<MudText Typo="Typo.caption" Class="mud-text-secondary mt-1">@LanguageService["note_template_placeholder_hint"]</MudText>
+			}
+		</MudCardContent>
+		<MudCardActions Class="justify-space-between">
+			<MudStack Row="true" Spacing="1">
+				@if (!_editorOpen && CanSaveCurrent)
+				{
+					<MudButton OnClick="BeginNew" Color="Color.Primary" Variant="Variant.Text" StartIcon="@Icons.Material.Filled.Add">
+						@LanguageService["note_template_save_current"]
+					</MudButton>
+				}
+				else if (_editorOpen)
+				{
+					<MudButton OnClick="SaveDraftAsync" Color="Color.Primary" Variant="Variant.Text">@LanguageService["save"]</MudButton>
+					<MudButton OnClick="@(() => _editorOpen = false)" Variant="Variant.Text">@LanguageService["cancel"]</MudButton>
+				}
+			</MudStack>
+			<MudButton OnClick="@(() => OnVisibleChanged(false))" Variant="Variant.Text">@LanguageService["close"]</MudButton>
+		</MudCardActions>
+	</MudCard>
+</MudOverlay>
+
+@code {
+	private bool _editorOpen;
+	private bool _wasOpen;
+	private string _draftId;
+	private string _draftName = string.Empty;
+	private string _draftDescription = string.Empty;
+	private string _draftTag = string.Empty;
+	private string _draftHtml = string.Empty;
+	private NoteType _draftNoteType = NoteType.Text;
+
+	[Parameter]
+	public bool Open { get; set; }
+
+	[Parameter]
+	public EventCallback<bool> OpenChanged { get; set; }
+
+	[Parameter]
+	public string CurrentHtml { get; set; }
+
+	[Parameter]
+	public NoteType CurrentNoteType { get; set; }
+
+	[Parameter]
+	public bool CanSaveCurrent { get; set; }
+
+	[Parameter]
+	public EventCallback<NoteTemplateDefinition> OnApply { get; set; }
+
+	protected override void OnParametersSet()
+	{
+		if (!Open && _wasOpen)
+			_editorOpen = false;
+		_wasOpen = Open;
+	}
+
+	private Task OnVisibleChanged(bool visible)
+	{
+		if (!visible)
+			_editorOpen = false;
+		return OpenChanged.InvokeAsync(visible);
+	}
+
+	private IReadOnlyList<NoteTemplateDefinition> BuiltInTemplates()
+	{
+		return NoteTemplateCatalog.GetAll().Where(template => !template.IsCustom).ToList();
+	}
+
+	private IReadOnlyList<NoteTemplateDefinition> CustomTemplates()
+	{
+		SettingsModel settings = SettingsService.LoadSettingsOrDefault();
+		return NoteTemplateCatalog.GetAll(settings.CustomNoteTemplates).Where(template => template.IsCustom).ToList();
+	}
+
+	private async Task ApplyAsync(NoteTemplateDefinition template)
+	{
+		if (template == null)
+			return;
+		await OnVisibleChanged(false);
+		await OnApply.InvokeAsync(template);
+	}
+
+	private void BeginNew()
+	{
+		if (!CanSaveCurrent)
+		{
+			FeedbackService.ShowToast(LanguageService["note_template_safe_blocked"], FeedbackSeverity.Warning);
+			return;
+		}
+
+		_draftId = null;
+		_draftName = string.Empty;
+		_draftDescription = string.Empty;
+		_draftTag = string.Empty;
+		_draftNoteType = CurrentNoteType;
+		_draftHtml = CurrentHtml ?? string.Empty;
+		_editorOpen = true;
+	}
+
+	private void BeginEdit(NoteTemplateDefinition template)
+	{
+		if (template == null || !template.IsCustom)
+			return;
+
+		_draftId = template.Id;
+		_draftName = template.Name ?? string.Empty;
+		_draftDescription = template.Description ?? string.Empty;
+		_draftTag = template.DefaultTag ?? string.Empty;
+		_draftNoteType = template.NoteType;
+		_draftHtml = template.HtmlPattern ?? string.Empty;
+		_editorOpen = true;
+	}
+
+	private async Task SaveDraftAsync()
+	{
+		SettingsModel settings = SettingsService.LoadSettingsOrDefault();
+		List<CustomNoteTemplateModel> backup = CloneTemplates(settings.CustomNoteTemplates);
+		var draft = new CustomNoteTemplateModel
+		{
+			Id = _draftId,
+			Name = _draftName,
+			Description = _draftDescription,
+			DefaultTag = _draftTag,
+			NoteType = _draftNoteType,
+			HtmlPattern = _draftHtml,
+		};
+
+		NoteTemplateSaveStatus status = NoteTemplateCatalog.TryUpsert(settings.CustomNoteTemplates, draft);
+		if (status != NoteTemplateSaveStatus.Saved)
+		{
+			FeedbackService.ShowToast(StatusMessage(status), FeedbackSeverity.Warning);
+			return;
+		}
+
+		if (!SettingsService.TrySaveSettingsToLocalDevice(settings))
+		{
+			RestoreTemplates(settings, backup);
+			FeedbackService.ShowToast(LanguageService["note_template_save_failed"], FeedbackSeverity.Warning);
+			return;
+		}
+
+		_editorOpen = false;
+		FeedbackService.ShowToast(LanguageService["note_template_saved"]);
+	}
+
+	private void DeleteAsync(NoteTemplateDefinition template)
+	{
+		if (template == null || !template.IsCustom)
+			return;
+
+		SettingsModel settings = SettingsService.LoadSettingsOrDefault();
+		List<CustomNoteTemplateModel> backup = CloneTemplates(settings.CustomNoteTemplates);
+		if (!NoteTemplateCatalog.TryRemove(settings.CustomNoteTemplates, template.Id))
+			return;
+
+		if (!SettingsService.TrySaveSettingsToLocalDevice(settings))
+		{
+			RestoreTemplates(settings, backup);
+			FeedbackService.ShowToast(LanguageService["note_template_save_failed"], FeedbackSeverity.Warning);
+			return;
+		}
+
+		if (string.Equals(_draftId, template.Id, StringComparison.OrdinalIgnoreCase))
+			_editorOpen = false;
+		FeedbackService.ShowToast(LanguageService["note_template_deleted"]);
+	}
+
+	private string StatusMessage(NoteTemplateSaveStatus status)
+	{
+		switch (status)
+		{
+			case NoteTemplateSaveStatus.NameMissing:
+				return LanguageService["note_template_name_required"];
+			case NoteTemplateSaveStatus.ContentMissing:
+				return LanguageService["note_template_empty"];
+			case NoteTemplateSaveStatus.ContentTooLong:
+				return LanguageService["note_template_too_long"];
+			case NoteTemplateSaveStatus.TooManyTemplates:
+				return LanguageService["note_template_limit"];
+			default:
+				return LanguageService["note_template_save_failed"];
+		}
+	}
+
+	private static List<CustomNoteTemplateModel> CloneTemplates(IList<CustomNoteTemplateModel> templates)
+	{
+		var copy = new List<CustomNoteTemplateModel>();
+		if (templates == null)
+			return copy;
+
+		foreach (CustomNoteTemplateModel item in templates)
+		{
+			if (item == null)
+				continue;
+			copy.Add(new CustomNoteTemplateModel
+			{
+				Id = item.Id,
+				Name = item.Name,
+				Description = item.Description,
+				NoteType = item.NoteType,
+				DefaultTag = item.DefaultTag,
+				HtmlPattern = item.HtmlPattern,
+			});
+		}
+
+		return copy;
+	}
+
+	private static void RestoreTemplates(SettingsModel settings, List<CustomNoteTemplateModel> backup)
+	{
+		settings.CustomNoteTemplates.Clear();
+		settings.CustomNoteTemplates.AddRange(backup);
+	}
+}

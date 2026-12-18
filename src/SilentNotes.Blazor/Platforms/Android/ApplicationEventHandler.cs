@@ -918,6 +918,28 @@ namespace SilentNotes.Platforms
                 AnoteFileLog.Warn("Lifecycle", "Accessibility watchdog failed on resume", ex);
             }
 
+            try
+            {
+                Ioc.Instance.GetService<IManualBackupScheduleService>()?.EnsureScheduled();
+                Ioc.Instance.GetService<ISecondaryBackgroundSyncSchedule>()?.EnsureScheduled();
+            }
+            catch (Exception ex)
+            {
+                AnoteFileLog.Warn("Lifecycle", "Backup schedule failed on resume", ex);
+            }
+
+            try
+            {
+                Ioc.Instance.GetService<IAgendaScheduleService>()?.EnsureScheduled();
+                Context appContext = activity?.ApplicationContext ?? activity;
+                if (appContext != null)
+                    _ = Task.Run(() => AgendaWidgetRefresh.RefreshAsync(appContext, runAutomations: true, showDailyNotification: false));
+            }
+            catch (Exception ex)
+            {
+                AnoteFileLog.Warn("Lifecycle", "Agenda schedule failed on resume", ex);
+            }
+
             // Re-check tab extras after SetIntent(OnNewIntent): covers races where Blazor was
             // not ready yet, or the activity was only resumed without a separate NewIntent delivery.
             try
@@ -1006,6 +1028,16 @@ namespace SilentNotes.Platforms
             _lastPauseTime = DateTime.UtcNow;
             var messenger = Ioc.Instance.GetService<IMessengerService>();
             messenger.Send(new StoreUnsavedDataMessage(MessageSender.ApplicationEventHandler));
+            try
+            {
+                Context appContext = activity?.ApplicationContext ?? activity;
+                if (appContext != null)
+                    _ = Task.Run(() => AgendaWidgetRefresh.RefreshAsync(appContext, runAutomations: false, showDailyNotification: false));
+            }
+            catch (Exception ex)
+            {
+                AnoteFileLog.Warn("Lifecycle", "Agenda widget refresh failed", ex);
+            }
         }
 
         internal void OnStop(Activity activity)

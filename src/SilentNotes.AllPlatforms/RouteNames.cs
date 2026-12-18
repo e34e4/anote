@@ -37,6 +37,7 @@ namespace SilentNotes
         public const string LanBridge = "/settings/lanbridge";
         public const string TextTransform = "/texttransform";
         public const string GlobalSearch = "/globalsearch";
+        public const string Agenda = "/agenda";
         public const string TransferCodePrompt = "/transfercodeprompt";
         public const string TransferCodeHistory = "/transfercodehistory";
 

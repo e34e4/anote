@@ -13,6 +13,11 @@ static int Fail(string message, int code = 1)
     return code;
 }
 
+if (args.Any(arg => arg == "--self-test"))
+    return AnoteDecrypt.RepositoryEditor.SelfTest();
+if (args.Any(arg => arg == "--apply"))
+    return AnoteDecrypt.RepositoryEditor.Apply(args);
+
 string cipherPath = null;
 string transferCode = null;
 for (int i = 0; i < args.Length; i++)
@@ -24,8 +29,9 @@ for (int i = 0; i < args.Length; i++)
     else if (args[i] == "--help" || args[i] == "-h")
     {
         Console.WriteLine("Usage: AnoteDecrypt --file <path|-> --code <transfer-code>");
-        Console.WriteLine("  Reads encrypted repository bytes from --file (or stdin when '-'),");
-        Console.WriteLine("  decrypts with the transfer code, writes JSON to stdout.");
+        Console.WriteLine("       AnoteDecrypt --apply --code <transfer-code> --baseline <cipher> --remote <cipher> [--edit <json>]");
+        Console.WriteLine("  --file reads encrypted repository bytes (or stdin when '-') and writes JSON.");
+        Console.WriteLine("  --apply merges a note/clipboard edit with NoteRepositoryMerger and writes cipher bytes.");
         return 0;
     }
 }
@@ -86,7 +92,7 @@ XElement root = doc.Root;
 if (root == null)
     return Fail("Empty XML repository.");
 
-var notes = new List<object>();
+var notes = new List<Dictionary<string, object>>();
 foreach (XElement note in root.Element("notes")?.Elements("note") ?? Enumerable.Empty<XElement>())
 {
     bool inBin = AttrBool(note, "in_recycling_bin");
@@ -96,23 +102,47 @@ foreach (XElement note in root.Element("notes")?.Elements("note") ?? Enumerable.
     string safeId = note.Element("safe")?.Value;
     bool locked = !string.IsNullOrWhiteSpace(safeId);
     string html = note.Element("html_content")?.Value ?? string.Empty;
-    string title = locked ? "(locked note)" : ExtractTitle(html);
+    string fullTitle = locked ? null : ExtractPlainTitle(html);
+    string title = locked ? "(locked note)" : ShortTitle(fullTitle);
     var tags = note.Element("tags")?.Elements("tag").Select(t => t.Value).Where(t => !string.IsNullOrWhiteSpace(t)).ToList()
         ?? new List<string>();
 
-    notes.Add(new
+    notes.Add(new Dictionary<string, object>
     {
-        id = note.Attribute("id")?.Value,
-        note_type = note.Attribute("note_type")?.Value,
-        pinned = AttrBool(note, "note_pinned"),
-        locked,
-        background = note.Attribute("background_color")?.Value,
-        created_at = note.Attribute("created_at")?.Value,
-        modified_at = note.Attribute("modified_at")?.Value,
-        tags,
-        title,
-        html = locked ? null : html,
+        ["id"] = note.Attribute("id")?.Value,
+        ["note_type"] = note.Attribute("note_type")?.Value,
+        ["pinned"] = AttrBool(note, "note_pinned"),
+        ["locked"] = locked,
+        ["background"] = note.Attribute("background_color")?.Value,
+        ["created_at"] = note.Attribute("created_at")?.Value,
+        ["modified_at"] = note.Attribute("modified_at")?.Value,
+        ["tags"] = tags,
+        ["title"] = title,
+        ["html"] = locked ? null : html,
+        ["full_title"] = fullTitle,
     });
+}
+
+foreach (Dictionary<string, object> note in notes)
+{
+    var backlinks = new List<object>();
+    string idText = note["id"] as string;
+    if (Guid.TryParse(idText, out Guid targetId))
+    {
+        string fullTitle = note["full_title"] as string;
+        foreach (Dictionary<string, object> other in notes)
+        {
+            if (ReferenceEquals(other, note))
+                continue;
+            if (other["locked"] is true)
+                continue;
+            if (AnoteDecrypt.NoteWebLinks.LinksTo(other["html"] as string, targetId, fullTitle))
+                backlinks.Add(new { id = other["id"], title = other["title"] });
+        }
+    }
+
+    note["backlinks"] = backlinks;
+    note.Remove("full_title");
 }
 
 var clipboard = new List<object>();
@@ -140,6 +170,20 @@ foreach (XElement item in root.Element("clipboard")?.Elements("item") ?? Enumera
     });
 }
 
+var bookmarks = new List<object>();
+foreach (XElement bookmark in root.Element("bookmarks")?.Elements("bookmark") ?? Enumerable.Empty<XElement>())
+{
+    bookmarks.Add(new
+    {
+        id = bookmark.Attribute("id")?.Value,
+        title = bookmark.Element("title")?.Value ?? string.Empty,
+        url = bookmark.Element("url")?.Value ?? string.Empty,
+        quote = bookmark.Element("quote")?.Value ?? string.Empty,
+        note = bookmark.Element("note")?.Value ?? string.Empty,
+        modified_at = bookmark.Attribute("modified_at")?.Value,
+    });
+}
+
 var contacts = new List<object>();
 foreach (XElement contact in root.Element("contacts")?.Elements("contact") ?? Enumerable.Empty<XElement>())
 {
@@ -163,6 +207,7 @@ var payload = new
     notes,
     clipboard,
     contacts,
+    bookmarks,
 };
 
 var options = new JsonSerializerOptions
@@ -186,14 +231,19 @@ static bool AttrBool(XElement el, string name)
     return v is "true" or "True" or "1";
 }
 
-static string ExtractTitle(string html)
+static string ExtractPlainTitle(string html)
 {
     if (string.IsNullOrWhiteSpace(html))
-        return "(empty note)";
+        return null;
 
     string text = Regex.Replace(html, "<[^>]+>", " ");
     text = System.Net.WebUtility.HtmlDecode(text);
     text = Regex.Replace(text, @"\s+", " ").Trim();
+    return string.IsNullOrEmpty(text) ? null : text;
+}
+
+static string ShortTitle(string text)
+{
     if (string.IsNullOrEmpty(text))
         return "(empty note)";
     return text.Length <= 80 ? text : text.Substring(0, 80) + "…";

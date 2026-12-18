@@ -16,8 +16,8 @@ If you want to help, please read the [contribution guidelines](CONTRIBUTING.md).
 
 ## What's new
 
-The last development rounds added eighteen larger features. Numbering follows the implementation
-rounds (1–5, 6–10, 11–16 and 17–18):
+The last development rounds added twenty-four larger features. Numbering follows the implementation
+rounds (1–5, 6–10, 11–16, 17–18, 19–21 and 22–24):
 
 **Notes, capture and local tools**
 
@@ -51,10 +51,13 @@ rounds (1–5, 6–10, 11–16 and 17–18):
 
 **Search, AI and privacy**
 
-11. **Global search** — one search box across notes, clips, bookmarks, mail, Telegram, RSS articles
-    and password-vault logins, grouped by source. It is reachable from the three-dots overflow menu,
-    the floating quick menu and a configurable gesture; results open the matching note or switch to
-    the owning tab with the query applied.
+11. **Global search and command palette** — one search box across notes, clips, bookmarks,
+    contacts, calendar events, SMS, call history, mail, Telegram, RSS articles, password-vault
+    logins and AI chats, grouped by source. Start the query with `>` to jump to a tab or run an
+    action, such as a new note, a checklist, the daily journal, a QR scan, the LAN bridge, backup,
+    text tools or settings. It is reachable from the three-dots overflow menu, the floating quick
+    menu and a configurable gesture; results open the matching item or switch to the owning tab
+    with the query applied.
 12. **Encrypted file attachments in notes** — attach arbitrary files (PDF, audio, archives, …) with
     open and share actions. Attachment content is encrypted with a per-note key protected by the
     open safe or the device keystore, and is cleaned up when the note is permanently deleted.
@@ -81,6 +84,33 @@ rounds (1–5, 6–10, 11–16 and 17–18):
     to a pinned widget note. Tap the widget to type on the home screen, then open the note in aNote;
     launcher shortcuts still expose Voice, Notes, Clipboard and Recorder.
 
+**Note editing and sync (1.3.143)**
+
+19. **Backlinks, find & replace, templates and local snapshots** — a note lists the other notes
+    that link to it. The editor can find and replace text. Four templates (daily journal, checklist,
+    meeting notes, project brief) fill a note, and a local snapshot is saved first. Version history
+    keeps those snapshots on the device so an accidental edit can be restored.
+20. **Sync status** — *Settings → Sync* shows whether notes, bookmarks, the clipboard, the password
+    vault, Abro tabs and the LAN bridge are configured, when they last synced, and the last error.
+    **Sync all** runs notes, bookmarks, clipboard, the password vault and Abro tabs in one tap.
+21. **Hide unused tabs** — *Settings → Main tab order & visibility* can hide tabs from the top bar.
+    The Notes tab stays visible. Hidden tabs remain reachable from the command palette, shortcuts
+    and intents.
+
+**Agenda, backup and unlock (1.3.144)**
+
+22. **Agenda** — today's calendar events, due notes, and contact follow-ups in one list, with a
+    home-screen widget and an optional daily notification.
+23. **Encrypted manual backup** — a password-encrypted `.anotebak` archive (vault, settings, and
+    attachments included), restore/merge, and a schedule. Moving a note into a safe, or deleting it
+    from the recycle bin, clears its local snapshots.
+24. **Biometric unlock, TOTP, automation, and SMS quick actions** — fingerprint or face can unlock
+    the safe and the password vault. A TOTP QR code fills the vault secret. Automation rules run
+    local actions for SMS, missed calls, clipboard text, calendar events, and follow-ups, and keep
+    a short run log. The SMS popup can copy a verification code, mark the conversation read, or send
+    a short reply. Daily notes carry unchecked tasks forward, and the current note can be saved as a
+    custom template.
+
 ## Features
 
 * ✔ Take your notes wherever you are on your Android and Windows devices.
@@ -92,7 +122,9 @@ rounds (1–5, 6–10, 11–16 and 17–18):
   sorting, check-all/uncheck-all and a shopping mode.
 * ✔ Add pictures to your notes, they are downscaled and embedded into the note.
 * ✔ Attach arbitrary encrypted files (PDF, audio, archives, …) to a note, and open or share them.
-* ✔ Search everything at once: notes, clips, bookmarks, mail, Telegram, RSS and password logins from a single box.
+* ✔ Search everything at once: notes, clips, bookmarks, contacts, calendar, SMS, call history, mail, Telegram, RSS, password logins and AI chats, or start with `>` for the command palette.
+* ✔ Find and replace text in a note, insert a template, see which notes link here, and restore a local snapshot from version history.
+* ✔ Hide unused main tabs. Settings shows sync status for notes, bookmarks, clipboard, the password vault, Abro tabs and the LAN bridge. Sync all runs notes, bookmarks, clipboard, the password vault and Abro tabs.
 * ✔ Run explicit AI actions (summarize, translate, rewrite) on selected text, whole notes, emails, RSS articles and Reader documents/PDFs.
 * ✔ Protect your notes with a user defined password and keep them in safes.
 * ✔ Quickly find the right note with the full-text search, just by typing a few letters.
@@ -185,8 +217,10 @@ The app is organized in twenty-one tabs, shown five per row: **Voice · Notes ·
 **RSS · Calc · Cald · Clock · Sms**, **QR · Rec · File · Dialer · Camera**, **Mail · Player · Reader ·
 Password · TG**, and **Abro**.
 
-The order of the tabs can be changed in *Settings → Main tab order*. Tab shortcuts and gestures keep
-their original numbers, and the Voice tab stays pinned first.
+The order of the tabs can be changed in *Settings → Main tab order & visibility*, and tabs you do
+not use can be hidden from the top bar. The Notes tab stays visible. Hidden tabs remain reachable
+from the command palette, shortcuts and intents. Tab shortcuts and gestures keep their original
+numbers, and the Voice tab stays pinned first.
 
 ### Notes
 
@@ -194,7 +228,10 @@ Take notes and checklists in an easily operated WYSIWYG editor, protect them wit
 password, organize them with tags and find them again with the full-text search. Notes can contain
 pictures, which are downscaled and embedded into the note, tables, horizontal rules and line/text
 colors. Notes can be pinned, shared, exported and imported, and the note information shows its
-metadata. The notes are synchronized with the online storage of your choice.
+metadata. The notes are synchronized with the online storage of your choice. The editor can find
+and replace text, and the overflow menu can insert a template (daily journal, checklist, meeting
+notes or project brief). Applying a template saves a local snapshot first. Version history keeps
+those snapshots on the device so an accidental edit can be restored.
 
 ### Clip — clipboard history
 
@@ -440,7 +477,7 @@ new clip, or written back to a note.
 
 Notes can link other notes, contacts and bookmarks with `[[Note title]]`, `@Contact` or
 `[[bookmark:Title]]`; the editor expands these into clickable links, and the overflow menu has a
-picker that inserts them.
+picker that inserts them. The open note lists the other notes that link to it.
 
 ## System and log
 

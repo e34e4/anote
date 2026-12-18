@@ -11,7 +11,6 @@ using AndroidX.Concurrent.Futures;
 using AndroidX.Work;
 using Google.Common.Util.Concurrent;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
 using SilentNotes.Models;
 using SilentNotes.Services;
 using SilentNotes.Workers;
@@ -48,23 +47,42 @@ namespace SilentNotes.Platforms.Services
             ISettingsService settingsService = serviceProvider.GetService<ISettingsService>();
             IRepositoryStorageService repositoryStorageService = serviceProvider.GetService<IRepositoryStorageService>();
             IClipboardSyncService clipboardSyncService = serviceProvider.GetService<IClipboardSyncService>();
+            SettingsModel settings = settingsService.LoadSettingsOrDefault();
 
-            if (!ShouldSynchronize(internetStateService, settingsService))
-                return Task.CompletedTask;
+            bool syncNotes = ShouldSynchronize(internetStateService, settingsService);
+            if (syncNotes)
+            {
+                // If there are no modifications since the last synchronization, we can spare this step.
+                repositoryStorageService.LoadRepositoryOrDefault(out NoteRepositoryModel localRepository);
+                long currentFingerprint = GetLocalContentFingerprint(localRepository, clipboardSyncService);
+                if (currentFingerprint == LastSynchronizationFingerprint)
+                    syncNotes = false;
+            }
 
-            // If there are no modifications since the last synchronization, we can spare this step
-            repositoryStorageService.LoadRepositoryOrDefault(out NoteRepositoryModel localRepository);
-            long currentFingerprint = GetLocalContentFingerprint(localRepository, clipboardSyncService);
-            if (currentFingerprint == LastSynchronizationFingerprint)
+            bool syncSecondary = settings.BackgroundSyncSecondaryStores;
+            if (!syncNotes && !syncSecondary)
+            {
+                _synchronizationState.StopSynchronizationState();
                 return Task.CompletedTask;
+            }
+
+            // Secondary-only work waits for Wi-Fi and must not leave the UI showing a running sync.
+            if (!syncNotes)
+                _synchronizationState.StopSynchronizationState();
 
             System.Diagnostics.Debug.WriteLine("*** SynchronizationService.SynchronizeAtShutdown() start");
 
             // Force a reload at next startup because the sync will be done with an independend storage service.
-            repositoryStorageService.ClearCache();
+            if (syncNotes)
+                repositoryStorageService.ClearCache();
 
-            Constraints constraints = new Constraints.Builder().SetRequiredNetworkType(NetworkType.Connected).Build();
-            Data inputData = new Data.Builder().PutLong(nameof(LastSynchronizationFingerprint), LastSynchronizationFingerprint).Build();
+            // Notes follow the user's auto-sync mode. Secondary stores wait for an unmetered network.
+            NetworkType network = syncNotes ? NetworkType.Connected : NetworkType.Unmetered;
+            Constraints constraints = new Constraints.Builder().SetRequiredNetworkType(network).Build();
+            Data inputData = new Data.Builder()
+                .PutLong(nameof(LastSynchronizationFingerprint), LastSynchronizationFingerprint)
+                .PutBoolean(ListenableSynchronizationWorker.SyncNotesKey, syncNotes)
+                .Build();
 
             OneTimeWorkRequest workRequest = new OneTimeWorkRequest.Builder(typeof(ListenableSynchronizationWorker))
                 .AddTag(ListenableSynchronizationWorker.TAG)
@@ -103,6 +121,9 @@ namespace SilentNotes.Platforms.Services
         private class ListenableSynchronizationWorker : ListenableWorker, CallbackToFutureAdapter.IResolver
         {
             public const string TAG = "f03a330e-8dbe-4244-ae50-947dfdaf6a4a";
+
+            /// <summary>Input flag: also run the silent notes sync. Secondary stores always follow settings.</summary>
+            public const string SyncNotesKey = "sync_notes";
             private Context _appContext;
 
             /// <inheritdoc/>
@@ -152,33 +173,18 @@ namespace SilentNotes.Platforms.Services
             /// <returns>An asynchronous task.</returns>
             private async Task RunSilentSynchronizationStory()
             {
-                // Create an environment which is independend of the app.
-                ServiceCollection services = new ServiceCollection();
-                MauiProgram.RegisterSharedServices(services);
-                MauiProgram.RegisterPlatformServices(services);
-                ServiceProvider serviceProvider = services.BuildServiceProvider();
-                var synchronizationState = serviceProvider.GetService<ISynchronizationState>();
+                bool syncNotes = true;
                 try
                 {
-                    IAppContextService appContextService = serviceProvider.GetService<IAppContextService>();
-                    appContextService.InitializeWithContextOnly(_appContext);
-
-                    var result = await RunSilent(
-                        serviceProvider.GetService<ISettingsService>(),
-                        serviceProvider.GetService<ILanguageService>(),
-                        serviceProvider.GetService<ICloudStorageClientFactory>(),
-                        serviceProvider.GetService<ICryptoRandomService>(),
-                        serviceProvider.GetService<IRepositoryStorageService>(),
-                        serviceProvider.GetService<INoteRepositoryUpdater>(),
-                        serviceProvider.GetService<IClipboardSyncService>());
-
-                    if ((result != null) && (!result.HasError))
-                        synchronizationState.UpdateLastFinishedSynchronization();
+                    if (InputData != null)
+                        syncNotes = InputData.GetBoolean(SyncNotesKey, true);
                 }
-                finally
+                catch (Exception)
                 {
-                    synchronizationState.StopSynchronizationState();
+                    syncNotes = true;
                 }
+
+                await AndroidBackgroundSyncHost.RunAsync(_appContext, syncNotes, releaseSynchronizationState: syncNotes);
             }
         }
     }

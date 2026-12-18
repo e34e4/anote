@@ -204,6 +204,16 @@ namespace SilentNotes.Services
         }
 
         /// <inheritdoc/>
+        public bool TryCopyMasterPassword(out SecureString masterPassword)
+        {
+            masterPassword = null;
+            if (!IsUnlocked || _masterPassword == null)
+                return false;
+            masterPassword = CryptoUtils.StringToSecureString(_masterPassword.SecureStringToString());
+            return masterPassword != null;
+        }
+
+        /// <inheritdoc/>
         public bool Save()
         {
             if (!IsUnlocked)

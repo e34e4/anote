@@ -30,6 +30,8 @@
 @inject ISynchronizationService SynchronizationService
 @inject IMediaToolsService MediaToolsService
 @inject IMailService MailService
+@inject IAutomationRulesEngine AutomationRulesEngine
+@inject IAgendaScheduleService AgendaScheduleService
 @inject IJSRuntime JSRuntime
 @inject INavigationService Navigation
 
@@ -463,6 +465,31 @@
 			</div>
 
 
+			<h2 class="h-colored mt-10">@LanguageService["agenda_title"]</h2>
+			<div class="css-grid">
+				<div><MudIcon Icon="@Icons.Material.Filled.Today" Color="Color.Secondary" /></div>
+				<div>
+					<MudText Typo="Typo.caption" Class="mud-text-secondary mb-2">@LanguageService["agenda_desc"]</MudText>
+					<MudButton Variant="Variant.Outlined" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Today" Class="mb-2"
+						OnClick="@(() => Navigation.NavigateTo(RouteNames.Agenda))">
+						@LanguageService["agenda_open"]
+					</MudButton>
+					@if (ViewModel.CanScheduleAgendaNotifications)
+					{
+						<MudSwitch @bind-Value="@ViewModel.AgendaDailyNotificationEnabled"
+							Label="@LanguageService["agenda_daily_notification"]" Color="Color.Tertiary" UnCheckedColor="@GetSwitchUncheckedColor()" />
+						<MudText Typo="Typo.caption" Class="mud-text-secondary">@LanguageService["agenda_daily_notification_hint"]</MudText>
+						<MudSelect T="int" @bind-Value="ViewModel.AgendaNotificationHour" Label="@LanguageService["agenda_notification_hour"]" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-2">
+							@foreach (int hour in ViewModel.AgendaHourOptions)
+							{
+								<MudSelectItem T="int" Value="@hour">@hour.ToString("00")</MudSelectItem>
+							}
+						</MudSelect>
+						<MudText Typo="Typo.caption" Class="mud-text-secondary">@LanguageService["agenda_widget_hint"]</MudText>
+					}
+				</div>
+			</div>
+
 			<h2 class="h-colored mt-10">@LanguageService["automation_rules_title"]</h2>
 			<div class="css-grid">
 				<div><MudIcon Icon="@Icons.Material.Filled.Bolt" Color="Color.Secondary" /></div>
@@ -484,7 +511,11 @@
 											@ViewModel.DescribeAutomationTrigger(rule.TriggerType)
 											@if (!string.IsNullOrWhiteSpace(rule.MatchKeyword))
 											{
-												<span> · "@rule.MatchKeyword"</span>
+												<span> · "@rule.MatchKeyword"@(rule.MatchUseRegex ? " (regex)" : "")</span>
+											}
+											@if (!string.IsNullOrWhiteSpace(rule.MatchSender))
+											{
+												<span> · @rule.MatchSender</span>
 											}
 											→ @ViewModel.DescribeAutomationAction(rule.ActionType)
 											@if (!string.IsNullOrWhiteSpace(rule.ActionParam))
@@ -496,6 +527,9 @@
 									<MudStack Row="true" Spacing="0" AlignItems="AlignItems.Center">
 										<MudSwitch T="bool" Value="@rule.Enabled" ValueChanged="@((bool enabled) => ViewModel.SetAutomationRuleEnabledCommand.Execute(new AutomationRuleToggleArgs { Rule = rule, Enabled = enabled }))"
 											Color="Color.Tertiary" UnCheckedColor="@GetSwitchUncheckedColor()" />
+										<MudIconButton Icon="@Icons.Material.Filled.PlayArrow" Size="Size.Small"
+											title="@LanguageService["automation_rule_test"]"
+											OnClick="@(async () => { await ViewModel.TestAutomationRuleAsync(rule); StateHasChanged(); })" />
 										<MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small"
 											OnClick="@(() => ViewModel.DeleteAutomationRuleCommand.Execute(rule))" />
 									</MudStack>
@@ -513,6 +547,8 @@
 							}
 						</MudSelect>
 						<MudTextField @bind-Value="ViewModel.DraftAutomationKeyword" Label="@LanguageService["automation_rule_keyword"]" Variant="Variant.Outlined" Margin="Margin.Dense" />
+						<MudSwitch @bind-Value="ViewModel.DraftAutomationUseRegex" Label="@LanguageService["automation_rule_regex"]" Color="Color.Tertiary" UnCheckedColor="@GetSwitchUncheckedColor()" />
+						<MudTextField @bind-Value="ViewModel.DraftAutomationSender" Label="@LanguageService["automation_rule_sender"]" Variant="Variant.Outlined" Margin="Margin.Dense" />
 						<MudSelect T="string" Label="@LanguageService["automation_rule_action"]" @bind-Value="ViewModel.DraftAutomationAction" Variant="Variant.Outlined" Margin="Margin.Dense">
 							@foreach (var item in ViewModel.AutomationActionOptions)
 							{
@@ -524,6 +560,38 @@
 							OnClick="@(() => ViewModel.AddAutomationRuleCommand.Execute(null))">
 							@LanguageService["automation_rules_add_button"]
 						</MudButton>
+						<MudDivider Class="my-2" />
+						<MudText Typo="Typo.subtitle2">@LanguageService["automation_rule_test"]</MudText>
+						<MudTextField @bind-Value="ViewModel.AutomationTestSample" Label="@LanguageService["automation_rule_sample"]" Variant="Variant.Outlined" Margin="Margin.Dense" Lines="2" />
+						<MudTextField @bind-Value="ViewModel.AutomationTestSender" Label="@LanguageService["automation_rule_sample_sender"]" Variant="Variant.Outlined" Margin="Margin.Dense" />
+						<MudSwitch @bind-Value="ViewModel.AutomationTestDryRun" Label="@LanguageService["automation_rule_dry_run"]" Color="Color.Tertiary" UnCheckedColor="@GetSwitchUncheckedColor()" />
+						<MudButton Variant="Variant.Outlined" Color="Color.Primary" StartIcon="@Icons.Material.Filled.PlayArrow"
+							OnClick="@(async () => { await ViewModel.TestDraftAutomationRuleAsync(); StateHasChanged(); })">
+							@LanguageService["automation_rule_test"]
+						</MudButton>
+						@if (!string.IsNullOrWhiteSpace(ViewModel.AutomationTestMessage))
+						{
+							<MudText Typo="Typo.body2">@ViewModel.AutomationTestMessage</MudText>
+						}
+						<MudText Typo="Typo.subtitle2" Class="mt-2">@LanguageService["automation_runs_title"]</MudText>
+						@if (ViewModel.AutomationRunLog.Count == 0)
+						{
+							<MudText Typo="Typo.caption" Class="mud-text-secondary">@LanguageService["automation_runs_empty"]</MudText>
+						}
+						else
+						{
+							<MudStack Spacing="1">
+								@foreach (AutomationRuleRunModel run in ViewModel.AutomationRunLog)
+								{
+									<MudText Typo="Typo.caption" Color="@(run.Succeeded ? Color.Default : Color.Error)" Style="word-break: break-word;">
+										@run.Utc.ToLocalTime().ToString("g")
+										· @(run.DryRun ? LanguageService["automation_run_dry"] : (run.Succeeded ? LanguageService["automation_run_ok"] : LanguageService["automation_run_failed"]))
+										· @(string.IsNullOrWhiteSpace(run.RuleName) ? run.TriggerType : run.RuleName)
+										— @(string.IsNullOrWhiteSpace(run.Detail) ? run.Error : run.Detail)
+									</MudText>
+								}
+							</MudStack>
+						}
 					</MudStack>
 				</div>
 			</div>
@@ -580,6 +648,9 @@
 						<MudSelectItem Value="@("CostFreeInternetOnly")">@LanguageService["sync_auto_costfree"]</MudSelectItem>
 						<MudSelectItem Value="@("Always")">@LanguageService["sync_auto_always"]</MudSelectItem>
 					</MudSelect>
+					<MudSwitch Class="mt-2" @bind-Value="@ViewModel.BackgroundSyncSecondaryStores"
+						Label="@LanguageService["sync_secondary_background"]" Color="Color.Tertiary" UnCheckedColor="@GetSwitchUncheckedColor()" />
+					<MudText Typo="Typo.caption" Class="mud-text-secondary">@LanguageService["sync_secondary_background_desc"]</MudText>
 				</div>
 
 				@* Online storage *@
@@ -899,7 +970,7 @@
 
 	protected override void OnInitialized()
 	{
-		ViewModel = new SettingsViewModel(SettingsService, LanguageService, EnvironmentService, SynchronizationService, ThemeService, FeedbackService, MessengerService, FontService, CloudStorageClientFactory, FilePickerService, BookySyncService, DeviceSmsService, DevicePhoneService, NativeBrowserService, PasswordVaultSyncService, ClipboardWebdavSyncService, AssistantService, MediaToolsService, MailService, SynchronizationState, AbroTabsSyncService, LanBridgeService);
+		ViewModel = new SettingsViewModel(SettingsService, LanguageService, EnvironmentService, SynchronizationService, ThemeService, FeedbackService, MessengerService, FontService, CloudStorageClientFactory, FilePickerService, BookySyncService, DeviceSmsService, DevicePhoneService, NativeBrowserService, PasswordVaultSyncService, ClipboardWebdavSyncService, AssistantService, MediaToolsService, MailService, SynchronizationState, AbroTabsSyncService, LanBridgeService, AutomationRulesEngine, AgendaScheduleService);
 	}
 
 	protected override async Task OnAfterRenderAsync(bool firstRender)

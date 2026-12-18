@@ -2,6 +2,8 @@
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net10.0</TargetFramework>
+    <!-- Keep the helper launchable when the installed runtime is newer than net10. -->
+    <RollForward>Major</RollForward>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>disable</Nullable>
     <RootNamespace>AnoteDecrypt</RootNamespace>
@@ -16,6 +18,35 @@
     <Compile Remove="..\..\..\src\SilentNotes.AllPlatforms\Crypto\NamespaceDoc.cs" />
     <Compile Include="..\..\..\src\SilentNotes.AllPlatforms\Workers\CompressUtils.cs" Link="Workers\CompressUtils.cs" />
     <Compile Include="..\..\..\src\SilentNotes.AllPlatforms\Workers\ByteArrayExtensions.cs" Link="Workers\ByteArrayExtensions.cs" />
+    <Compile Include="..\..\..\src\SilentNotes.AllPlatforms\Workers\NoteRepositoryMerger.cs" Link="Workers\NoteRepositoryMerger.cs" />
+    <Compile Include="..\..\..\src\SilentNotes.AllPlatforms\Workers\CaptureNoteHelper.cs" Link="Workers\CaptureNoteHelper.cs" />
+    <Compile Include="..\..\..\src\SilentNotes.AllPlatforms\Workers\DailyNoteHelper.cs" Link="Workers\DailyNoteHelper.cs" />
+    <Compile Include="..\..\..\src\SilentNotes.AllPlatforms\Workers\NoteTitleDedupe.cs" Link="Workers\NoteTitleDedupe.cs" />
+    <Compile Include="..\..\..\src\SilentNotes.AllPlatforms\Workers\NoteHtmlUtils.cs" Link="Workers\NoteHtmlUtils.cs" />
+    <Compile Include="..\..\..\src\SilentNotes.AllPlatforms\Workers\ModificationDetector.cs" Link="Workers\ModificationDetector.cs" />
+    <Compile Include="..\..\..\src\SilentNotes.AllPlatforms\Workers\XmlUtils.cs" Link="Workers\XmlUtils.cs" />
+    <Compile Include="..\..\..\src\SilentNotes.AllPlatforms\Services\ISafeKeyService.cs" Link="Services\ISafeKeyService.cs" />
+    <Compile Include="..\..\..\src\SilentNotes.AllPlatforms\RouteNames.cs" Link="RouteNames.cs" />
+    <Compile Include="..\..\..\src\SilentNotes.AllPlatforms\Models\NoteRepositoryModel.cs" Link="Models\NoteRepositoryModel.cs" />
+    <Compile Include="..\..\..\src\SilentNotes.AllPlatforms\Models\NoteModel.cs" Link="Models\NoteModel.cs" />
+    <Compile Include="..\..\..\src\SilentNotes.AllPlatforms\Models\NoteListModel.cs" Link="Models\NoteListModel.cs" />
+    <Compile Include="..\..\..\src\SilentNotes.AllPlatforms\Models\NoteType.cs" Link="Models\NoteType.cs" />
+    <Compile Include="..\..\..\src\SilentNotes.AllPlatforms\Models\NoteInsertionMode.cs" Link="Models\NoteInsertionMode.cs" />
+    <Compile Include="..\..\..\src\SilentNotes.AllPlatforms\Models\DeletedNoteModel.cs" Link="Models\DeletedNoteModel.cs" />
+    <Compile Include="..\..\..\src\SilentNotes.AllPlatforms\Models\DeletedNoteListModel.cs" Link="Models\DeletedNoteListModel.cs" />
+    <Compile Include="..\..\..\src\SilentNotes.AllPlatforms\Models\SafeModel.cs" Link="Models\SafeModel.cs" />
+    <Compile Include="..\..\..\src\SilentNotes.AllPlatforms\Models\SafeListModel.cs" Link="Models\SafeListModel.cs" />
+    <Compile Include="..\..\..\src\SilentNotes.AllPlatforms\Models\BookmarkModel.cs" Link="Models\BookmarkModel.cs" />
+    <Compile Include="..\..\..\src\SilentNotes.AllPlatforms\Models\BookmarkListModel.cs" Link="Models\BookmarkListModel.cs" />
+    <Compile Include="..\..\..\src\SilentNotes.AllPlatforms\Models\ContactModel.cs" Link="Models\ContactModel.cs" />
+    <Compile Include="..\..\..\src\SilentNotes.AllPlatforms\Models\ContactListModel.cs" Link="Models\ContactListModel.cs" />
+    <Compile Include="..\..\..\src\SilentNotes.AllPlatforms\Models\ContactInteractionEntryModel.cs" Link="Models\ContactInteractionEntryModel.cs" />
+    <Compile Include="..\..\..\src\SilentNotes.AllPlatforms\Models\RssFeedModel.cs" Link="Models\RssFeedModel.cs" />
+    <Compile Include="..\..\..\src\SilentNotes.AllPlatforms\Models\RssFeedListModel.cs" Link="Models\RssFeedListModel.cs" />
+    <Compile Include="..\..\..\src\SilentNotes.AllPlatforms\Models\RssReadItemModel.cs" Link="Models\RssReadItemModel.cs" />
+    <Compile Include="..\..\..\src\SilentNotes.AllPlatforms\Models\RssReadItemListModel.cs" Link="Models\RssReadItemListModel.cs" />
+    <Compile Include="..\..\..\src\SilentNotes.AllPlatforms\Models\ClipboardTransferModel.cs" Link="Models\ClipboardTransferModel.cs" />
+    <Compile Include="..\..\..\src\SilentNotes.AllPlatforms\Models\ClipboardItemModel.cs" Link="Models\ClipboardItemModel.cs" />
     <Compile Include="..\..\..\src\VanillaCloudStorageClient\SecureStringExtensions.cs" Link="Vanilla\SecureStringExtensions.cs" />
   </ItemGroup>
 </Project>

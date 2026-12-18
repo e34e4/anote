@@ -46,28 +46,18 @@ namespace SilentNotes.Platforms.Services
                 IRepositoryStorageService repositoryStorageService = serviceProvider.GetService<IRepositoryStorageService>();
                 IClipboardSyncService clipboardSyncService = serviceProvider.GetService<IClipboardSyncService>();
 
-                if (!ShouldSynchronize(internetStateService, settingsService))
-                    return;
-
-                // If there are no modifications since the last synchronization, we can spare this step
-                repositoryStorageService.LoadRepositoryOrDefault(out NoteRepositoryModel localRepository);
-                long currentFingerprint = GetLocalContentFingerprint(localRepository, clipboardSyncService);
-                if (currentFingerprint == LastSynchronizationFingerprint)
-                    return;
+                bool syncNotes = ShouldSynchronize(internetStateService, settingsService);
+                if (syncNotes)
+                {
+                    // If there are no modifications since the last synchronization, we can spare this step.
+                    repositoryStorageService.LoadRepositoryOrDefault(out NoteRepositoryModel localRepository);
+                    long currentFingerprint = GetLocalContentFingerprint(localRepository, clipboardSyncService);
+                    if (currentFingerprint == LastSynchronizationFingerprint)
+                        syncNotes = false;
+                }
 
                 System.Diagnostics.Debug.WriteLine("*** SynchronizationService.SynchronizeAtShutdown() start");
-
-                var result = await RunSilent(
-                    serviceProvider.GetService<ISettingsService>(),
-                    serviceProvider.GetService<ILanguageService>(),
-                    serviceProvider.GetService<ICloudStorageClientFactory>(),
-                    serviceProvider.GetService<ICryptoRandomService>(),
-                    serviceProvider.GetService<IRepositoryStorageService>(),
-                    serviceProvider.GetService<INoteRepositoryUpdater>(),
-                    serviceProvider.GetService<IClipboardSyncService>());
-
-                if ((result != null) && (!result.HasError))
-                    _synchronizationState.UpdateLastFinishedSynchronization();
+                await BackgroundSecondarySync.RunAsync(serviceProvider, syncNotes);
             }
             finally
             {

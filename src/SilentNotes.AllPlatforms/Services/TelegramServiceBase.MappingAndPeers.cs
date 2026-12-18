@@ -459,6 +459,10 @@ namespace SilentNotes.Services
 
         private InputPeer ResolveInputPeer(AccountRuntime runtime, string chatKey)
         {
+            if (string.Equals(chatKey, "saved", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(chatKey, "me", StringComparison.OrdinalIgnoreCase))
+                return new InputPeerSelf();
+
             if (runtime.PeerByChatKey.TryGetValue(chatKey, out IPeerInfo info))
                 return info.ToInputPeer();
 

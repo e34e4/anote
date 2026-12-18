@@ -40,6 +40,12 @@ namespace SilentNotes
         /// <summary>Channel for the media player notification.</summary>
         public const string MediaChannelId = "anote_media";
 
+        /// <summary>Channel for the daily agenda reminder.</summary>
+        public const string AgendaChannelId = "anote_agenda";
+
+        /// <summary>Channel for RSS keyword matches found by background refresh.</summary>
+        public const string RssChannelId = "anote_rss";
+
         /// <summary>Creates all notification channels, can be called repeatedly.</summary>
         public static void CreateAll(Context context)
         {
@@ -93,6 +99,19 @@ namespace SilentNotes
             screenRecordChannel.EnableVibration(false);
             screenRecordChannel.SetSound(null, null);
             manager.CreateNotificationChannel(screenRecordChannel);
+
+            var agendaChannel = new NotificationChannel(AgendaChannelId, "Agenda", NotificationImportance.Default);
+            agendaChannel.Description = "Daily agenda and due items";
+            agendaChannel.EnableVibration(false);
+            agendaChannel.LockscreenVisibility = NotificationVisibility.Private;
+            manager.CreateNotificationChannel(agendaChannel);
+
+            var rssChannel = new NotificationChannel(RssChannelId, "RSS keywords", NotificationImportance.Default);
+            rssChannel.Description = "New articles that match an RSS keyword rule";
+            rssChannel.EnableVibration(false);
+            rssChannel.SetSound(RingtoneManager.GetDefaultUri(RingtoneType.Notification), NotificationAudioAttributes());
+            rssChannel.LockscreenVisibility = NotificationVisibility.Private;
+            manager.CreateNotificationChannel(rssChannel);
 
             var mediaChannel = new NotificationChannel(MediaChannelId, "Media playback", NotificationImportance.Low);
             mediaChannel.Description = "Audio playback controls";

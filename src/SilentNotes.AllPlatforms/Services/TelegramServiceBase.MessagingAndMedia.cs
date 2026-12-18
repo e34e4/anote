@@ -392,6 +392,47 @@ namespace SilentNotes.Services
         }
 
         /// <inheritdoc/>
+        public async Task<TelegramOperationResult> SendToSavedMessagesAsync(
+            string text,
+            string accountId = null,
+            CancellationToken cancellationToken = default)
+        {
+            if (string.IsNullOrWhiteSpace(text))
+                return TelegramOperationResult.Fail("Message text is required.");
+            if (text.Length > 4000)
+                text = text.Substring(0, 4000);
+
+            if (string.IsNullOrEmpty(accountId))
+                accountId = LoadStore()?.ActiveAccountId;
+            if (string.IsNullOrEmpty(accountId))
+                return TelegramOperationResult.Fail("No Telegram account is set up.");
+
+            if (!TryGetRuntime(accountId, out AccountRuntime runtime) || runtime.Client == null)
+            {
+                TelegramOperationResult connected = await ConnectAccountAsync(accountId, cancellationToken).ConfigureAwait(false);
+                if (connected == null || !connected.Success)
+                    return connected ?? TelegramOperationResult.Fail("Could not connect Telegram.");
+                if (!TryGetRuntime(accountId, out runtime) || runtime.Client == null)
+                    return TelegramOperationResult.Fail("Telegram is not connected.");
+            }
+
+            try
+            {
+                // Saved Messages is the user's own chat. Do not send typing or mark other chats read.
+                await runtime.Client.Messages_SendMessage(
+                    new InputPeerSelf(),
+                    text,
+                    NewSendRandomId(),
+                    silent: true).ConfigureAwait(false);
+                return TelegramOperationResult.Ok(runtime.AuthState);
+            }
+            catch (Exception ex)
+            {
+                return TelegramOperationResult.Fail(ex.Message, runtime.AuthState);
+            }
+        }
+
+        /// <inheritdoc/>
         public async Task<TelegramOperationResult> SendFileAttachmentAsync(
             string chatKey,
             byte[] content,

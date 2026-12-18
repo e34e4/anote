@@ -1,0 +1,82 @@
+@using MudBlazor
+@using SilentNotes.Models
+@using SilentNotes.Services
+
+@inject ILanguageService LanguageService
+
+<MudOverlay Visible="Open" VisibleChanged="OpenChanged" AutoClose="true">
+	<MudCard Style="width: 540px; max-width: 94vw;">
+		<MudCardContent>
+			<MudText Typo="Typo.subtitle2" Class="mb-2">@LanguageService["note_attachments"]</MudText>
+			@if (Items.Count == 0)
+			{
+				<MudText Typo="Typo.caption" Class="mud-text-secondary">@LanguageService["note_attachments_empty"]</MudText>
+			}
+			<div style="max-height: 380px; overflow-y: auto;">
+				@foreach (NoteAttachmentModel attachment in Items)
+				{
+					<div class="d-flex align-center pa-1" style="border-bottom:1px solid #333333; gap:6px;">
+						<div style="flex-grow:1; overflow:hidden;">
+							<MudText Typo="Typo.body2" Style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">@attachment.FileName</MudText>
+							<MudText Typo="Typo.caption" Class="mud-text-secondary">@FormatSize(attachment.SizeBytes) · @attachment.CreatedAt.ToString("g")</MudText>
+						</div>
+						<MudIconButton Icon="@Icons.Material.Filled.OpenInNew" Size="Size.Small" Color="Color.Primary"
+							OnClick="@(() => OnOpen.InvokeAsync(attachment))" title="@LanguageService["note_open_link"]" />
+						<MudIconButton Icon="@Icons.Material.Filled.Share" Size="Size.Small"
+							OnClick="@(() => OnShare.InvokeAsync(attachment))" title="@LanguageService["share"]" />
+						<MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small" Color="Color.Error"
+							OnClick="@(() => OnDelete.InvokeAsync(attachment))" title="@LanguageService["delete"]" />
+					</div>
+				}
+			</div>
+		</MudCardContent>
+		<MudCardActions Class="justify-space-between">
+			<MudButton OnClick="@(() => OnAttach.InvokeAsync())" Color="Color.Primary" Variant="Variant.Text" StartIcon="@Icons.Material.Filled.AttachFile">
+				@LanguageService["note_attach_file"]
+			</MudButton>
+			<MudButton OnClick="CloseAsync" Variant="Variant.Text">@LanguageService["close"]</MudButton>
+		</MudCardActions>
+	</MudCard>
+</MudOverlay>
+
+@code {
+	[Parameter]
+	public bool Open { get; set; }
+
+	[Parameter]
+	public EventCallback<bool> OpenChanged { get; set; }
+
+	[Parameter]
+	public IEnumerable<NoteAttachmentModel> Attachments { get; set; }
+
+	[Parameter]
+	public EventCallback OnAttach { get; set; }
+
+	[Parameter]
+	public EventCallback<NoteAttachmentModel> OnOpen { get; set; }
+
+	[Parameter]
+	public EventCallback<NoteAttachmentModel> OnShare { get; set; }
+
+	[Parameter]
+	public EventCallback<NoteAttachmentModel> OnDelete { get; set; }
+
+	private List<NoteAttachmentModel> Items
+	{
+		get { return Attachments?.Where(item => item != null).ToList() ?? new List<NoteAttachmentModel>(); }
+	}
+
+	private Task CloseAsync()
+	{
+		return OpenChanged.InvokeAsync(false);
+	}
+
+	private static string FormatSize(long bytes)
+	{
+		if (bytes < 1024)
+			return bytes + " B";
+		if (bytes < 1024 * 1024)
+			return (bytes / 1024.0).ToString("0.#") + " KB";
+		return (bytes / (1024.0 * 1024.0)).ToString("0.#") + " MB";
+	}
+}

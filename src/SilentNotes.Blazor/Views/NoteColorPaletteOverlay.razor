@@ -1,0 +1,41 @@
+@using MudBlazor
+@using MudBlazor.Utilities
+@using SilentNotes.Services
+
+@inject ILanguageService LanguageService
+
+<MudOverlay Visible="Open" VisibleChanged="OpenChanged" AutoClose="true">
+	<MudCard>
+		<MudCardContent Class="pa-0">
+			<MudColorPicker Text="@ColorHex" TextChanged="ColorHexChanged"
+				Class="rounded-t" PickerVariant="PickerVariant.Static" ColorPickerView="ColorPickerView.Palette"
+				ShowToolbar="false" ShowAlpha="false"
+				Palette="@(Colors == null ? Array.Empty<MudColor>() : Colors.Select(color => new MudColor(color)))" />
+		</MudCardContent>
+		<MudCardActions Class="justify-end">
+			<MudButton OnClick="CloseAsync" Color="Color.Primary" Variant="Variant.Text">@LanguageService["close"]</MudButton>
+		</MudCardActions>
+	</MudCard>
+</MudOverlay>
+
+@code {
+	[Parameter]
+	public bool Open { get; set; }
+
+	[Parameter]
+	public EventCallback<bool> OpenChanged { get; set; }
+
+	[Parameter]
+	public string ColorHex { get; set; }
+
+	[Parameter]
+	public EventCallback<string> ColorHexChanged { get; set; }
+
+	[Parameter]
+	public IEnumerable<string> Colors { get; set; }
+
+	private Task CloseAsync()
+	{
+		return OpenChanged.InvokeAsync(false);
+	}
+}

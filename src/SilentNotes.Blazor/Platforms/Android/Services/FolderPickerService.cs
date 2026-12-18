@@ -64,6 +64,8 @@ namespace SilentNotes.Platforms.Services
             {
                 DocumentFile folder = DocumentFile.FromTreeUri(_appContext.RootActivity, _pickedUri);
                 string mimeType = URLConnection.GuessContentTypeFromName(fileName);
+                if (string.IsNullOrEmpty(mimeType))
+                    mimeType = "application/octet-stream";
                 DocumentFile file = folder.CreateFile(mimeType, fileName);
                 using (Stream stream = _appContext.RootActivity.ContentResolver.OpenOutputStream(file.Uri, "w"))
                 {

@@ -5,11 +5,14 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Security;
+using System.Text;
 using System.Threading.Tasks;
 using System.Windows.Input;
 using CommunityToolkit.Mvvm.Input;
+using SilentNotes.Crypto;
 using SilentNotes.Models;
 using SilentNotes.Services;
 using SilentNotes.Workers;
@@ -29,6 +32,9 @@ namespace SilentNotes.ViewModels
         private readonly IFilePickerService _filePickerService;
         private readonly IFeedbackService _feedbackService;
         private readonly INativeBrowserService _browserService;
+        private readonly IBiometricUnlockService _biometric;
+        private readonly IQrService _qrService;
+        private readonly IFolderPickerService _folderPickerService;
 
         private string _filter;
         private List<PasswordEntryItemViewModel> _entries = new List<PasswordEntryItemViewModel>();
@@ -47,6 +53,8 @@ namespace SilentNotes.ViewModels
         private string _draftNotes;
         private string _draftTotpSecret;
         private DateTime _totpTick = DateTime.UtcNow;
+        private bool _rememberWithBiometric;
+        private bool _biometricAutoPrompted;
 
         /// <summary>
         /// Initializes a new instance of the <see cref="PasswordViewModel"/> class.
@@ -58,7 +66,10 @@ namespace SilentNotes.ViewModels
             IFilePickerService filePickerService,
             IFeedbackService feedbackService,
             INativeBrowserService browserService,
-            IPasswordVaultSyncService vaultSyncService = null)
+            IPasswordVaultSyncService vaultSyncService = null,
+            IBiometricUnlockService biometricUnlock = null,
+            IQrService qrService = null,
+            IFolderPickerService folderPickerService = null)
         {
             _vaultService = vaultService;
             _vaultSyncService = vaultSyncService;
@@ -67,10 +78,15 @@ namespace SilentNotes.ViewModels
             _filePickerService = filePickerService;
             _feedbackService = feedbackService;
             _browserService = browserService;
+            _biometric = biometricUnlock;
+            _qrService = qrService;
+            _folderPickerService = folderPickerService;
 
-            CreateVaultCommand = new RelayCommand(CreateVault);
-            UnlockMasterCommand = new RelayCommand(UnlockMaster);
-            UnlockPinCommand = new RelayCommand(UnlockPin);
+            CreateVaultCommand = new AsyncRelayCommand(CreateVaultAsync);
+            UnlockMasterCommand = new AsyncRelayCommand(UnlockMasterAsync);
+            UnlockPinCommand = new AsyncRelayCommand(UnlockPinAsync);
+            UnlockBiometricCommand = new AsyncRelayCommand(() => UnlockWithBiometricAsync(false));
+            ToggleVaultBiometricCommand = new AsyncRelayCommand(ToggleVaultBiometricAsync);
             LockCommand = new RelayCommand(LockVault);
             SetPinCommand = new RelayCommand(SetPin);
             ClearPinCommand = new RelayCommand(ClearPin);
@@ -85,6 +101,9 @@ namespace SilentNotes.ViewModels
             CopyPasswordCommand = new AsyncRelayCommand<PasswordEntryItemViewModel>(CopyPassword);
             CopyTotpCommand = new AsyncRelayCommand<PasswordEntryItemViewModel>(CopyTotp);
             ImportCommand = new AsyncRelayCommand(ImportAsync);
+            ScanTotpCommand = new AsyncRelayCommand(ScanTotpAsync);
+            ExportBitwardenJsonCommand = new AsyncRelayCommand(ExportBitwardenJsonAsync);
+            ExportEncryptedVaultCommand = new AsyncRelayCommand(ExportEncryptedVaultAsync);
             OpenAutofillSettingsCommand = new RelayCommand(OpenAutofillSettings);
             TickTotpCommand = new RelayCommand(TickTotp);
 
@@ -97,6 +116,8 @@ namespace SilentNotes.ViewModels
         public ICommand CreateVaultCommand { get; }
         public ICommand UnlockMasterCommand { get; }
         public ICommand UnlockPinCommand { get; }
+        public ICommand UnlockBiometricCommand { get; }
+        public ICommand ToggleVaultBiometricCommand { get; }
         public ICommand LockCommand { get; }
         public ICommand SetPinCommand { get; }
         public ICommand ClearPinCommand { get; }
@@ -111,6 +132,9 @@ namespace SilentNotes.ViewModels
         public ICommand CopyPasswordCommand { get; }
         public ICommand CopyTotpCommand { get; }
         public ICommand ImportCommand { get; }
+        public ICommand ScanTotpCommand { get; }
+        public ICommand ExportBitwardenJsonCommand { get; }
+        public ICommand ExportEncryptedVaultCommand { get; }
         public ICommand OpenAutofillSettingsCommand { get; }
         public ICommand TickTotpCommand { get; }
 
@@ -119,6 +143,28 @@ namespace SilentNotes.ViewModels
         public bool HasPin => _vaultService.HasPin;
         public bool NeedsSetup => !VaultExists;
         public bool NeedsUnlock => VaultExists && !IsUnlocked;
+
+        /// <summary>Gets a value indicating whether the camera can scan a TOTP QR code into the editor.</summary>
+        public bool CanScanTotp => _qrService != null && _qrService.IsScanSupported;
+
+        /// <summary>Gets a value indicating whether a biometric wrap can be created right now.</summary>
+        public bool BiometricCanEnroll => _biometric != null && _biometric.CanEnroll;
+
+        /// <summary>Gets a value indicating whether the device has biometric hardware but nothing enrolled.</summary>
+        public bool BiometricNeedsEnrollment => _biometric != null && _biometric.Availability == BiometricAvailability.NoneEnrolled;
+
+        /// <summary>Gets a value indicating whether the vault master password is wrapped for biometrics.</summary>
+        public bool HasVaultBiometric => _biometric != null && _biometric.HasVaultSecret;
+
+        /// <summary>Gets a value indicating whether the unlocked toolbar should offer biometric setup.</summary>
+        public bool ShowBiometricToggle => HasVaultBiometric || BiometricCanEnroll;
+
+        /// <summary>Gets or sets whether the next successful password unlock should enroll biometrics.</summary>
+        public bool RememberWithBiometric
+        {
+            get => _rememberWithBiometric;
+            set => SetProperty(ref _rememberWithBiometric, value);
+        }
 
         public SecureString MasterPassword
         {
@@ -279,6 +325,10 @@ namespace SilentNotes.ViewModels
                 nameof(HasPin),
                 nameof(NeedsSetup),
                 nameof(NeedsUnlock),
+                nameof(BiometricCanEnroll),
+                nameof(BiometricNeedsEnrollment),
+                nameof(HasVaultBiometric),
+                nameof(ShowBiometricToggle),
                 nameof(IsEmpty),
                 nameof(HasNoMatches),
                 nameof(CountText),
@@ -325,7 +375,7 @@ namespace SilentNotes.ViewModels
             OnPropertyChanged(nameof(FilteredEntries), nameof(IsEmpty), nameof(HasNoMatches), nameof(CountText));
         }
 
-        private void CreateVault()
+        private async Task CreateVaultAsync()
         {
             ErrorText = null;
             if (MasterPassword == null || MasterPassword.Length < 5)
@@ -343,13 +393,14 @@ namespace SilentNotes.ViewModels
                 ErrorText = _languageService["password_vault_create_failed"];
                 return;
             }
+            await MaybeEnrollVaultAsync(MasterPassword);
             QueueVaultSync();
             ClearUnlockFields();
             Reload();
             _feedbackService.ShowToast(_languageService["password_vault_created"]);
         }
 
-        private void UnlockMaster()
+        private async Task UnlockMasterAsync()
         {
             ErrorText = null;
             if (MasterPassword == null || MasterPassword.Length < 1)
@@ -362,11 +413,12 @@ namespace SilentNotes.ViewModels
                 ErrorText = _languageService["password_wrong_error"];
                 return;
             }
+            await MaybeEnrollVaultAsync(MasterPassword);
             ClearUnlockFields();
             Reload();
         }
 
-        private void UnlockPin()
+        private async Task UnlockPinAsync()
         {
             ErrorText = null;
             if (Pin == null || Pin.Length < 5)
@@ -379,8 +431,122 @@ namespace SilentNotes.ViewModels
                 ErrorText = _languageService["password_pin_wrong"];
                 return;
             }
+            if (RememberWithBiometric && _vaultService.TryCopyMasterPassword(out SecureString masterPassword))
+            {
+                try
+                {
+                    await MaybeEnrollVaultAsync(masterPassword);
+                }
+                finally
+                {
+                    masterPassword.Dispose();
+                }
+            }
             ClearUnlockFields();
             Reload();
+        }
+
+        /// <summary>
+        /// Prompts for a biometric when the unlock screen is shown and a wrap already exists.
+        /// Staying on the tab after locking does not prompt again until the tab is opened anew.
+        /// </summary>
+        public async Task TryAutoUnlockAsync()
+        {
+            if (_biometricAutoPrompted || !NeedsUnlock || !HasVaultBiometric || !BiometricCanEnroll)
+                return;
+            _biometricAutoPrompted = true;
+            await UnlockWithBiometricAsync(true);
+        }
+
+        /// <summary>Prompts for a biometric and unlocks the vault when the wrap is still valid.</summary>
+        public async Task UnlockWithBiometricAsync(bool quietCancel)
+        {
+            if (_biometric == null || !NeedsUnlock || !HasVaultBiometric)
+                return;
+
+            BiometricAuthStatus status = await _biometric.TryUnlockVaultAsync(BiometricPrompts.Unlock(_languageService));
+            if (_vaultService.IsUnlocked)
+            {
+                ClearUnlockFields();
+                Reload();
+                return;
+            }
+
+            NotifyBiometricState();
+            if (quietCancel && (status == BiometricAuthStatus.Cancelled || status == BiometricAuthStatus.Unavailable))
+                return;
+            if (status == BiometricAuthStatus.Cancelled)
+                return;
+            ErrorText = BiometricStatusText(status);
+        }
+
+        /// <summary>Turns biometric vault unlock on or off. Enabling uses the in-memory master password.</summary>
+        public async Task ToggleVaultBiometricAsync()
+        {
+            if (_biometric == null)
+                return;
+            if (HasVaultBiometric)
+            {
+                _biometric.DisableVault();
+                _feedbackService.ShowToast(_languageService["biometric_disabled"]);
+                NotifyBiometricState();
+                return;
+            }
+            if (!BiometricCanEnroll || !_vaultService.TryCopyMasterPassword(out SecureString masterPassword))
+                return;
+            try
+            {
+                BiometricAuthStatus status = await _biometric.EnableVaultAsync(masterPassword, BiometricPrompts.Enroll(_languageService));
+                ShowEnrollResult(status);
+            }
+            finally
+            {
+                masterPassword.Dispose();
+                NotifyBiometricState();
+            }
+        }
+
+        private async Task MaybeEnrollVaultAsync(SecureString masterPassword)
+        {
+            if (!RememberWithBiometric || !BiometricCanEnroll || HasVaultBiometric || masterPassword == null)
+                return;
+            BiometricAuthStatus status = await _biometric.EnableVaultAsync(masterPassword, BiometricPrompts.Enroll(_languageService));
+            ShowEnrollResult(status);
+            NotifyBiometricState();
+        }
+
+        private void ShowEnrollResult(BiometricAuthStatus status)
+        {
+            if (status == BiometricAuthStatus.Success)
+                _feedbackService.ShowToast(_languageService["biometric_enabled"]);
+            else if (status != BiometricAuthStatus.Cancelled && status != BiometricAuthStatus.Unavailable)
+                _feedbackService.ShowToast(_languageService["biometric_enable_failed"]);
+        }
+
+        private string BiometricStatusText(BiometricAuthStatus status)
+        {
+            switch (status)
+            {
+                case BiometricAuthStatus.Lockout:
+                    return _languageService["biometric_lockout"];
+                case BiometricAuthStatus.KeyInvalidated:
+                    return _languageService["biometric_changed"];
+                case BiometricAuthStatus.SecretRejected:
+                    return _languageService["biometric_stale"];
+                case BiometricAuthStatus.Unavailable:
+                    return _languageService["biometric_unavailable"];
+                default:
+                    return _languageService["biometric_failed"];
+            }
+        }
+
+        private void NotifyBiometricState()
+        {
+            OnPropertyChanged(
+                nameof(BiometricCanEnroll),
+                nameof(BiometricNeedsEnrollment),
+                nameof(HasVaultBiometric),
+                nameof(ShowBiometricToggle));
         }
 
         private void LockVault()
@@ -388,6 +554,7 @@ namespace SilentNotes.ViewModels
             CancelEdit();
             _vaultService.Lock();
             ShowPinSetup = false;
+            _biometricAutoPrompted = false;
             Reload();
         }
 
@@ -555,6 +722,12 @@ namespace SilentNotes.ViewModels
                 List<PasswordEntryModel> imported = BitwardenImporter.Import(text);
                 if (imported == null)
                 {
+                    if (content != null &&
+                        CryptoHeaderPacker.HasMatchingHeader(content, PasswordVaultService.CryptorPackageName, out _))
+                    {
+                        await RestoreEncryptedVaultAsync(content);
+                        return;
+                    }
                     _feedbackService.ShowToast(_languageService["password_import_failed"]);
                     return;
                 }
@@ -563,6 +736,7 @@ namespace SilentNotes.ViewModels
                 foreach (PasswordEntryModel candidate in imported)
                 {
                     SanitizeImportedEntry(candidate);
+                    ApplyImportedTotp(candidate);
                     bool duplicate = _vaultService.Vault.Entries.Any(e => BitwardenImporter.IsDuplicate(e, candidate));
                     if (duplicate)
                         continue;
@@ -591,6 +765,207 @@ namespace SilentNotes.ViewModels
                 AnoteFileLog.Error("Password", "Bitwarden import failed", ex);
                 _feedbackService.ShowToast(_languageService["password_import_failed"]);
             }
+        }
+
+        /// <summary>
+        /// Opens the camera and fills the login being edited from an otpauth:// QR code.
+        /// </summary>
+        public async Task ScanTotpAsync()
+        {
+            if (!_vaultService.IsUnlocked || _editingEntryId == null || _qrService == null || !_qrService.IsScanSupported)
+                return;
+            if (!await EnsureCameraAsync())
+                return;
+
+            string text;
+            try
+            {
+                text = await _qrService.ScanQrAsync();
+            }
+            catch (Exception ex)
+            {
+                AnoteFileLog.Error("Password", "TOTP QR scan failed", ex);
+                _feedbackService.ShowToast(_languageService["password_scan_totp_failed"], FeedbackSeverity.Error);
+                return;
+            }
+
+            if (string.IsNullOrWhiteSpace(text))
+                return;
+
+            text = text.Trim();
+            if (text.StartsWith("otpauth://hotp", StringComparison.OrdinalIgnoreCase) ||
+                !TotpService.TryParseOtpAuth(text, out OtpAuthParseResult parsed))
+            {
+                _feedbackService.ShowToast(_languageService["password_scan_totp_failed"], FeedbackSeverity.Warning);
+                return;
+            }
+
+            DraftTotpSecret = TotpService.ToStoredSecret(parsed);
+            if (string.IsNullOrWhiteSpace(DraftName) && !string.IsNullOrWhiteSpace(parsed.Issuer))
+                DraftName = parsed.Issuer;
+            if (string.IsNullOrWhiteSpace(DraftUsername) && !string.IsNullOrWhiteSpace(parsed.Account))
+                DraftUsername = parsed.Account;
+
+            try
+            {
+                _qrService.Vibrate();
+            }
+            catch (Exception)
+            {
+            }
+
+            string algorithm = parsed.Algorithm ?? "SHA1";
+            bool supported =
+                string.Equals(algorithm, "SHA1", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(algorithm, "SHA256", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(algorithm, "SHA512", StringComparison.OrdinalIgnoreCase);
+            if (!supported)
+                _feedbackService.ShowToast(_languageService["password_scan_totp_algorithm"], FeedbackSeverity.Warning);
+            else
+                _feedbackService.ShowToast(_languageService["password_scan_totp_ok"], FeedbackSeverity.Success);
+        }
+
+        /// <summary>
+        /// Writes an unencrypted Bitwarden JSON file the vault can import again.
+        /// </summary>
+        public async Task ExportBitwardenJsonAsync()
+        {
+            if (!_vaultService.IsUnlocked || _vaultService.Vault == null)
+                return;
+            if (_vaultService.Vault.Entries.Count == 0)
+            {
+                _feedbackService.ShowToast(_languageService["password_export_empty"]);
+                return;
+            }
+            if (_folderPickerService == null)
+            {
+                _feedbackService.ShowToast(_languageService["password_export_failed"], FeedbackSeverity.Error);
+                return;
+            }
+
+            MessageBoxResult answer = await _feedbackService.ShowMessageAsync(
+                _languageService["password_export_json_warning"],
+                _languageService["password_export_json_title"],
+                MessageBoxButtons.ContinueCancel,
+                true);
+            if (answer != MessageBoxResult.Continue)
+                return;
+
+            try
+            {
+                string json = BitwardenImporter.ExportJson(_vaultService.Vault.Entries);
+                byte[] bytes = Encoding.UTF8.GetBytes(json);
+                if (!await _folderPickerService.PickFolder())
+                    return;
+                string fileName = "anote-bitwarden-" + ExportStamp() + ".json";
+                bool saved = await _folderPickerService.TrySaveFileToPickedFolder(fileName, bytes);
+                if (!saved)
+                {
+                    _feedbackService.ShowToast(_languageService["password_export_failed"], FeedbackSeverity.Error);
+                    return;
+                }
+                AnoteFileLog.Info("Password", "Exported Bitwarden JSON (" + _vaultService.Vault.Entries.Count + ")");
+                _feedbackService.ShowToast(
+                    _languageService.LoadTextFmt("password_export_json_done", _vaultService.Vault.Entries.Count),
+                    FeedbackSeverity.Success);
+            }
+            catch (Exception ex)
+            {
+                AnoteFileLog.Error("Password", "Bitwarden JSON export failed", ex);
+                _feedbackService.ShowToast(_languageService["password_export_failed"], FeedbackSeverity.Error);
+            }
+        }
+
+        /// <summary>
+        /// Writes the vault file as it is stored on disk (encrypted with the master password).
+        /// </summary>
+        public async Task ExportEncryptedVaultAsync()
+        {
+            if (!_vaultService.IsUnlocked)
+                return;
+            if (_folderPickerService == null)
+            {
+                _feedbackService.ShowToast(_languageService["password_export_failed"], FeedbackSeverity.Error);
+                return;
+            }
+
+            try
+            {
+                // Export the vault file already on disk. Saving again would mint a new ciphertext
+                // and bump ModifiedAt, which can lose a newer remote vault on the next sync.
+                byte[] cipher = _vaultService.TryReadEncryptedBytes();
+                if (cipher == null || cipher.Length == 0)
+                {
+                    _feedbackService.ShowToast(_languageService["password_export_failed"], FeedbackSeverity.Error);
+                    return;
+                }
+                if (!await _folderPickerService.PickFolder())
+                    return;
+                string fileName = "anote_password_vault_" + ExportStamp() + ".anote";
+                bool saved = await _folderPickerService.TrySaveFileToPickedFolder(fileName, cipher);
+                if (!saved)
+                {
+                    _feedbackService.ShowToast(_languageService["password_export_failed"], FeedbackSeverity.Error);
+                    return;
+                }
+                AnoteFileLog.Info("Password", "Exported encrypted vault");
+                _feedbackService.ShowToast(_languageService["password_export_encrypted_done"], FeedbackSeverity.Success);
+            }
+            catch (Exception ex)
+            {
+                AnoteFileLog.Error("Password", "Encrypted vault export failed", ex);
+                _feedbackService.ShowToast(_languageService["password_export_failed"], FeedbackSeverity.Error);
+            }
+        }
+
+        private async Task<bool> EnsureCameraAsync()
+        {
+            if (_qrService.HasCameraPermission)
+                return true;
+            bool granted = await _qrService.RequestCameraPermissionAsync();
+            if (granted)
+                return true;
+            _feedbackService.ShowToast(_languageService["password_scan_denied"], FeedbackSeverity.Warning);
+            return false;
+        }
+
+        private async Task RestoreEncryptedVaultAsync(byte[] content)
+        {
+            MessageBoxResult answer = await _feedbackService.ShowMessageAsync(
+                _languageService["password_import_encrypted_warning"],
+                _languageService["password_import_encrypted_title"],
+                MessageBoxButtons.ContinueCancel,
+                true);
+            if (answer != MessageBoxResult.Continue)
+                return;
+
+            bool restored = _vaultService.WriteEncryptedBytesAndLock(content);
+            if (!restored)
+            {
+                _feedbackService.ShowToast(_languageService["password_import_encrypted_failed"], FeedbackSeverity.Error);
+                return;
+            }
+
+            CancelEdit();
+            Reload();
+            AnoteFileLog.Info("Password", "Restored encrypted vault");
+            _feedbackService.ShowToast(_languageService["password_import_encrypted_done"], FeedbackSeverity.Success);
+        }
+
+        private static string ExportStamp()
+        {
+            return DateTime.Now.ToString("yyyyMMdd-HHmm", CultureInfo.InvariantCulture);
+        }
+
+        private static void ApplyImportedTotp(PasswordEntryModel entry)
+        {
+            if (entry == null || string.IsNullOrWhiteSpace(entry.TotpSecret))
+                return;
+            if (!TotpService.TryParseOtpAuth(entry.TotpSecret, out OtpAuthParseResult parsed))
+                return;
+            entry.TotpPeriod = parsed.Period > 0 ? parsed.Period : 30;
+            entry.TotpDigits = parsed.Digits > 0 ? parsed.Digits : 6;
+            entry.TotpSecret = TotpService.ToStoredSecret(parsed);
         }
 
         /// <summary>

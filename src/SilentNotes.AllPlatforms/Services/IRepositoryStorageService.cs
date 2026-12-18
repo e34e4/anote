@@ -47,6 +47,14 @@ namespace SilentNotes.Services
         byte[] LoadRepositoryFile();
 
         /// <summary>
+        /// Replaces the repository file with the given bytes and clears the cache.
+        /// The caller is responsible for checking that <paramref name="content"/> is a repository.
+        /// </summary>
+        /// <param name="content">Raw repository file content.</param>
+        /// <returns>True when the file was replaced.</returns>
+        bool TryReplaceRepositoryFile(byte[] content);
+
+        /// <summary>
         /// Tries to load the content of a file as respoitory.
         /// </summary>
         /// <param name="fileContent">Content of a loaded file.</param>

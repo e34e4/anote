@@ -290,6 +290,14 @@ namespace SilentNotes.Views
 	}
 
 
+	private async Task ToggleVaultBiometricAsync()
+	{
+		if (_passwordViewModel == null)
+			return;
+		await _passwordViewModel.ToggleVaultBiometricAsync();
+		StateHasChanged();
+	}
+
 	private async Task ImportPasswordsAsync()
 	{
 		if (_passwordViewModel == null)
@@ -299,6 +307,22 @@ namespace SilentNotes.Views
 		else
 			_passwordViewModel.ImportCommand.Execute(null);
 		_passwordViewModel.EnsureLoaded();
+		StateHasChanged();
+	}
+
+	private async Task ExportPasswordsJsonAsync()
+	{
+		if (_passwordViewModel == null)
+			return;
+		await _passwordViewModel.ExportBitwardenJsonAsync();
+		StateHasChanged();
+	}
+
+	private async Task ExportPasswordsEncryptedAsync()
+	{
+		if (_passwordViewModel == null)
+			return;
+		await _passwordViewModel.ExportEncryptedVaultAsync();
 		StateHasChanged();
 	}
 
@@ -652,7 +676,10 @@ namespace SilentNotes.Views
 					FilePickerService,
 					FeedbackService,
 					NativeBrowserService,
-					PasswordVaultSyncService);
+					PasswordVaultSyncService,
+					BiometricUnlockService,
+					QrService,
+					FolderPickerService);
 				break;
 			case 17:
 				_telegramViewModel ??= new TelegramViewModel(

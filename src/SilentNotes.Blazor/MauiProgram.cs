@@ -175,7 +175,9 @@ public static class MauiProgram
             serviceProvider.GetService<IDataProtectionService>(),
             serviceProvider.GetService<ICryptoRandomService>(),
             serviceProvider.GetService<ISettingsService>()));
-        services.AddSingleton<INoteSnapshotService>((serviceProvider) => new NoteSnapshotService());
+        services.AddSingleton<INoteSnapshotService>((serviceProvider) => new NoteSnapshotService(
+            serviceProvider.GetService<IDataProtectionService>(),
+            serviceProvider.GetService<ICryptoRandomService>()));
         services.AddSingleton<AbroAiChatClient>((serviceProvider) => new AbroAiChatClient(
             serviceProvider.GetService<ISettingsService>()));
         services.AddSingleton<IAbroAdBlockService>((serviceProvider) => new AbroAdBlockService());
@@ -194,19 +196,32 @@ public static class MauiProgram
             serviceProvider.GetService<ISettingsService>(),
             serviceProvider.GetService<IPasswordVaultService>(),
             serviceProvider.GetService<ICloudStorageClientFactory>()));
+        services.AddSingleton<IBiometricUnlockService>((serviceProvider) => new BiometricUnlockService(
+            serviceProvider.GetService<IBiometricSecretStore>(),
+            serviceProvider.GetService<IPasswordVaultService>()));
         services.AddSingleton<IFontService>((serviceProvider) => new FontService());
         services.AddSingleton<IPhoneSpamService>((serviceProvider) => new PhoneSpamService(
             serviceProvider.GetService<ISettingsService>()));
         services.AddSingleton<IAutomationRulesEngine>((serviceProvider) => new AutomationRulesEngine(
             serviceProvider.GetService<ISettingsService>(),
             serviceProvider.GetService<IRepositoryStorageService>(),
-            serviceProvider.GetService<IMessengerService>()));
+            serviceProvider.GetService<IMessengerService>(),
+            serviceProvider.GetService<ITelegramService>(),
+            serviceProvider.GetService<IMailService>(),
+            serviceProvider.GetService<IAiActionService>()));
+        services.AddSingleton<IAgendaService>((serviceProvider) => new AgendaService(
+            serviceProvider.GetService<IRepositoryStorageService>(),
+            serviceProvider.GetService<IDeviceCalendarService>(),
+            serviceProvider.GetService<ISafeKeyService>()));
         services.AddSingleton<IMediaToolsService>((serviceProvider) => new SilentNotes.Services.MediaToolsService());
 
         services.AddSingleton<IManualBackupService>((serviceProvider) => new ManualBackupService(
             serviceProvider.GetService<IRepositoryStorageService>(),
             serviceProvider.GetService<IClipboardHistoryService>(),
-            serviceProvider.GetService<IRssArticleCacheService>()));
+            serviceProvider.GetService<IRssArticleCacheService>(),
+            serviceProvider.GetService<IPasswordVaultService>(),
+            serviceProvider.GetService<ISettingsService>(),
+            serviceProvider.GetService<ICryptoRandomService>()));
         services.AddSingleton<ILanBridgeService>((serviceProvider) => new LanBridgeService(
             serviceProvider.GetService<IRepositoryStorageService>(),
             serviceProvider.GetService<IClipboardHistoryService>()));
@@ -229,6 +244,7 @@ public static class MauiProgram
     internal static void RegisterPlatformServices(IServiceCollection services)
     {
         services.AddSingleton<ICryptoRandomService>((serviceProvider) => new CryptoRandomService());
+        services.AddSingleton<IBiometricSecretStore>((serviceProvider) => new UnsupportedBiometricSecretStore());
         services.AddSingleton<IDataProtectionService>((serviceProvider) => new DataProtectionService());
         services.AddSingleton<IXmlFileService>((serviceProvider) => new XmlFileService());
         services.AddSingleton<IEnvironmentService>((serviceProvider) => new EnvironmentService());
@@ -249,6 +265,16 @@ public static class MauiProgram
         services.AddSingleton<ISynchronizationService>((serviceProvider) => new SynchronizationService(
             serviceProvider.GetService<ISynchronizationState>()));
         services.AddSingleton<IBookmarkLinkCheckService>((serviceProvider) => new NullBookmarkLinkCheckService());
+        services.AddSingleton<IManualBackupScheduleService>((serviceProvider) =>
+        {
+            var schedule = new ManualBackupScheduleService(
+                serviceProvider.GetService<ISettingsService>(),
+                serviceProvider.GetService<IManualBackupService>());
+            schedule.EnsureScheduled();
+            return schedule;
+        });
+        services.AddSingleton<ISecondaryBackgroundSyncSchedule>((serviceProvider) => new SecondaryBackgroundSyncSchedule());
+        services.AddSingleton<IAgendaScheduleService>((serviceProvider) => new AgendaScheduleService());
         services.AddSingleton<ISharingService>((serviceProvider) => new SharingService());
         services.AddSingleton<IAttachmentFileService>((serviceProvider) => new AttachmentFileService());
         services.AddSingleton<IDeviceCalendarService>((serviceProvider) => new DeviceCalendarService());
@@ -295,6 +321,8 @@ public static class MauiProgram
     internal static void RegisterPlatformServices(IServiceCollection services)
     {
         services.AddSingleton<IAppContextService>((serviceProvider) => new AppContextService());
+        services.AddSingleton<IBiometricSecretStore>((serviceProvider) => new BiometricSecretStore(
+            serviceProvider.GetService<IAppContextService>()));
         services.AddSingleton<ICryptoRandomService>((serviceProvider) => new CryptoRandomService());
         services.AddSingleton<IDataProtectionService>((serviceProvider) => new DataProtectionService(
             serviceProvider.GetService<ICryptoRandomService>()));
@@ -333,6 +361,17 @@ public static class MauiProgram
         services.AddSingleton<ISynchronizationService>((serviceProvider) => new SynchronizationService(
             serviceProvider.GetService<ISynchronizationState>()));
         services.AddSingleton<IBookmarkLinkCheckService>((serviceProvider) => new BookmarkLinkCheckService(
+            serviceProvider.GetService<IAppContextService>()));
+        services.AddSingleton<IManualBackupScheduleService>((serviceProvider) => new AndroidManualBackupScheduleService(
+            serviceProvider.GetService<IAppContextService>(),
+            serviceProvider.GetService<ISettingsService>(),
+            serviceProvider.GetService<IManualBackupService>()));
+        services.AddSingleton<ISecondaryBackgroundSyncSchedule>((serviceProvider) => new AndroidSecondaryBackgroundSyncSchedule(
+            serviceProvider.GetService<IAppContextService>(),
+            serviceProvider.GetService<ISettingsService>()));
+        services.AddSingleton<IRssKeywordNotifier>((serviceProvider) => new RssKeywordNotifier(
+            serviceProvider.GetService<IAppContextService>()));
+        services.AddSingleton<IAgendaScheduleService>((serviceProvider) => new AndroidAgendaScheduleService(
             serviceProvider.GetService<IAppContextService>()));
         services.AddSingleton<ISharingService>((serviceProvider) => new SharingService(
             serviceProvider.GetService<IAppContextService>()));

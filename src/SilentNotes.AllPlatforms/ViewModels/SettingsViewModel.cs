@@ -53,6 +53,8 @@ namespace SilentNotes.ViewModels
         private readonly ISynchronizationState _synchronizationState;
         private readonly IAbroTabsSyncService _abroTabsSyncService;
         private readonly ILanBridgeService _lanBridgeService;
+        private readonly IAutomationRulesEngine _automationRulesEngine;
+        private readonly IAgendaScheduleService _agendaScheduleService;
         private readonly SliderStepConverter _fontSizeConverter;
         private readonly SliderStepConverter _noteMaxHeightConverter;
         private string _defaultFontFamilyLabel;
@@ -62,6 +64,12 @@ namespace SilentNotes.ViewModels
         private string _draftAutomationKeyword;
         private string _draftAutomationAction;
         private string _draftAutomationParam;
+        private bool _draftAutomationUseRegex;
+        private string _draftAutomationSender;
+        private bool _automationTestDryRun = true;
+        private string _automationTestSample;
+        private string _automationTestSender;
+        private string _automationTestMessage;
 
         /// <summary>
         /// Initializes a new instance of the <see cref="SettingsViewModel"/> class.
@@ -88,7 +96,9 @@ namespace SilentNotes.ViewModels
             IMailService mailService = null,
             ISynchronizationState synchronizationState = null,
             IAbroTabsSyncService abroTabsSyncService = null,
-            ILanBridgeService lanBridgeService = null)
+            ILanBridgeService lanBridgeService = null,
+            IAutomationRulesEngine automationRulesEngine = null,
+            IAgendaScheduleService agendaScheduleService = null)
         {
             Language = languageService;
             _settingsService = settingsService;
@@ -111,6 +121,8 @@ namespace SilentNotes.ViewModels
             _synchronizationState = synchronizationState;
             _abroTabsSyncService = abroTabsSyncService;
             _lanBridgeService = lanBridgeService;
+            _automationRulesEngine = automationRulesEngine;
+            _agendaScheduleService = agendaScheduleService;
             Model = _settingsService.LoadSettingsOrDefault();
             Modifications = new ModificationDetector(() => GetModificationFingerprint(Model));
             ErrorReportEmailOptions = BuildErrorReportEmailOptions();
@@ -200,6 +212,7 @@ namespace SilentNotes.ViewModels
                 string.GetHashCode(settings.SelectedEncryptionAlgorithm),
                 string.GetHashCode(settings.SelectedKdfAlgorithm),
                 settings.AutoSyncMode.GetHashCode(),
+                settings.BackgroundSyncSecondaryStores.GetHashCode(),
                 settings.PreventScreenshots.GetHashCode(),
                 settings.AlwaysEnglish.GetHashCode(),
                 settings.ShowFloatingButton.GetHashCode(),
@@ -242,6 +255,8 @@ namespace SilentNotes.ViewModels
                 settings.AiUseProxy.GetHashCode(),
                 string.GetHashCode(settings.ErrorReportEmail),
                 GetAutomationRulesFingerprint(settings.AutomationRules),
+                settings.AgendaDailyNotificationEnabled.GetHashCode(),
+                settings.AgendaNotificationHour.GetHashCode(),
             });
         }
 
@@ -259,6 +274,8 @@ namespace SilentNotes.ViewModels
                 parts.Add(rule.Enabled.GetHashCode());
                 parts.Add(string.GetHashCode(rule.TriggerType));
                 parts.Add(string.GetHashCode(rule.MatchKeyword));
+                parts.Add(rule.MatchUseRegex.GetHashCode());
+                parts.Add(string.GetHashCode(rule.MatchSender));
                 parts.Add(string.GetHashCode(rule.ActionType));
                 parts.Add(string.GetHashCode(rule.ActionParam));
             }
@@ -285,6 +302,14 @@ namespace SilentNotes.ViewModels
                 _settingsService.TrySaveSettingsToLocalDevice(Model);
                 Modifications.MemorizeCurrentState();
                 _environmentService.ClipboardMonitor?.RefreshSettings();
+                try
+                {
+                    Ioc.Instance.GetService<ISecondaryBackgroundSyncSchedule>()?.Reschedule();
+                }
+                catch (Exception)
+                {
+                    // The container is not ready when settings are constructed outside the app.
+                }
             }
         }
 

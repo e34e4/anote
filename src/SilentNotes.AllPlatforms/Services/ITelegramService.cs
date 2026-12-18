@@ -190,6 +190,15 @@ namespace SilentNotes.Services
             DateTimeOffset? scheduleAt = null,
             CancellationToken cancellationToken = default);
 
+        /// <summary>
+        /// Sends plain text to the account's Saved Messages. Silent, and does not send a typing status.
+        /// Connects the active account when it is not already connected.
+        /// </summary>
+        Task<TelegramOperationResult> SendToSavedMessagesAsync(
+            string text,
+            string accountId = null,
+            CancellationToken cancellationToken = default);
+
         /// <summary>Uploads and sends a file as a document attachment. Silent by default.</summary>
         Task<TelegramOperationResult> SendFileAttachmentAsync(
             string chatKey,

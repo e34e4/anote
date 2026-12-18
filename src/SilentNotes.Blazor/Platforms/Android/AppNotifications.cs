@@ -36,6 +36,12 @@ namespace SilentNotes
         /// <summary>Notification id for missed phone calls.</summary>
         public const int MissedCallNotificationId = 7407;
 
+        /// <summary>Notification id of the daily agenda.</summary>
+        public const int AgendaNotificationId = 7408;
+
+        /// <summary>Base id for RSS keyword notifications. Individual articles use the next 800 ids.</summary>
+        public const int RssNotificationIdBase = 12000;
+
         /// <summary>Stable per-chat notification id so parallel chats do not overwrite each other.</summary>
         public static int TelegramNotificationIdForChat(string chatKey)
         {

@@ -1,0 +1,204 @@
+@using MudBlazor
+@using SilentNotes.Services
+@using SilentNotes.Workers
+
+@inject ILanguageService LanguageService
+
+<MudOverlay Visible="Open" VisibleChanged="OnVisibleChanged" AutoClose="true">
+	<MudCard Style="width: 540px; max-width: 94vw;">
+		@if (_previewSnapshot == null)
+		{
+			<MudCardContent>
+				<MudText Typo="Typo.subtitle2" Class="mb-1">@LanguageService["note_version_history"]</MudText>
+				<MudText Typo="Typo.caption" Class="mud-text-secondary mb-2">@LanguageService["note_version_history_hint"]</MudText>
+				@if (SnapshotList.Count == 0)
+				{
+					<MudText Typo="Typo.caption" Class="mud-text-secondary">@LanguageService["note_version_history_empty"]</MudText>
+				}
+				<div style="max-height: 360px; overflow-y: auto;">
+					@foreach (NoteSnapshotEntry snapshot in SnapshotList)
+					{
+						<div class="d-flex align-center pa-1" style="border-bottom:1px solid #333333; gap:6px;" @key="snapshot.Id">
+							<div style="flex-grow:1; overflow:hidden;">
+								<MudText Typo="Typo.body2" Style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">@snapshot.TitlePreview</MudText>
+								<MudText Typo="Typo.caption" Class="mud-text-secondary">@snapshot.CreatedUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss") · @snapshot.LengthChars chars</MudText>
+							</div>
+							<MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary"
+								OnClick="@(() => OpenPreview(snapshot))">@LanguageService["note_snapshot_restore"]</MudButton>
+							<MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small" Color="Color.Error"
+								OnClick="@(() => OnDelete.InvokeAsync(snapshot))" title="@LanguageService["delete"]" />
+						</div>
+					}
+				</div>
+			</MudCardContent>
+			<MudCardActions Class="justify-space-between">
+				<MudButton OnClick="@(() => OnSaveNow.InvokeAsync())" Color="Color.Primary" Variant="Variant.Text" StartIcon="@Icons.Material.Filled.Add">
+					@LanguageService["note_snapshot_save_now"]
+				</MudButton>
+				<MudButton OnClick="@(() => OnVisibleChanged(false))" Variant="Variant.Text">@LanguageService["close"]</MudButton>
+			</MudCardActions>
+		}
+		else
+		{
+			<MudCardContent>
+				<MudText Typo="Typo.subtitle2" Class="mb-1">@LanguageService["note_snapshot_preview"]</MudText>
+				<MudText Typo="Typo.body2" Style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">@_previewSnapshot.TitlePreview</MudText>
+				<MudText Typo="Typo.caption" Class="mud-text-secondary mb-2">@_previewSnapshot.CreatedUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss")</MudText>
+				<MudText Typo="Typo.caption" Class="mud-text-secondary mb-2">@LanguageService["note_snapshot_preview_hint"]</MudText>
+				@if (_previewDiff != null && _previewDiff.HtmlIdentical)
+				{
+					<MudText Typo="Typo.body2">@LanguageService["note_snapshot_preview_identical"]</MudText>
+				}
+				else if (_previewDiff != null && _previewDiff.TextIdentical)
+				{
+					<MudText Typo="Typo.body2">@LanguageService["note_snapshot_preview_format_only"]</MudText>
+				}
+				else if (_previewDiff != null)
+				{
+					<MudText Typo="Typo.body2" Class="mb-2">@LanguageService.LoadTextFmt("note_snapshot_preview_summary_fmt", _previewDiff.AddedLines, _previewDiff.RemovedLines)</MudText>
+					@if (_previewDiff.Lines.Count > 0)
+					{
+						<div class="note-diff-box">
+							@foreach (NoteDiffLine line in _previewDiff.Lines)
+							{
+								<div class="@LineClass(line)">@Prefix(line)@(string.IsNullOrEmpty(line.Text) ? "\u00a0" : line.Text)</div>
+							}
+						</div>
+					}
+				}
+				@if (_previewDiff != null && _previewDiff.Truncated)
+				{
+					<MudText Typo="Typo.caption" Class="mud-text-secondary mt-2">@LanguageService["note_snapshot_preview_truncated"]</MudText>
+				}
+			</MudCardContent>
+			<MudCardActions Class="justify-space-between">
+				<MudButton OnClick="ClosePreview" Variant="Variant.Text" StartIcon="@Icons.Material.Filled.ArrowBack">
+					@LanguageService["note_snapshot_preview_back"]
+				</MudButton>
+				<MudButton OnClick="ConfirmRestoreAsync" Color="Color.Primary" Variant="Variant.Text" Disabled="_restoring">
+					@LanguageService["note_snapshot_preview_confirm"]
+				</MudButton>
+			</MudCardActions>
+		}
+	</MudCard>
+</MudOverlay>
+
+<style>
+	.note-diff-box {
+		max-height: 280px;
+		overflow: auto;
+		font-family: ui-monospace, "Cascadia Code", "Noto Sans Mono", monospace;
+		font-size: 0.78rem;
+		line-height: 1.45;
+		white-space: pre-wrap;
+		word-break: break-word;
+		border: 1px solid #333333;
+		background: #0a0a0a;
+	}
+	.note-diff-line { padding: 0 8px; }
+	.note-diff-add { background: rgba(76, 175, 80, 0.22); }
+	.note-diff-del { background: rgba(244, 67, 54, 0.22); }
+	.note-diff-gap { color: #9e9e9e; }
+</style>
+
+@code {
+	private NoteSnapshotEntry _previewSnapshot;
+	private NoteContentDiff _previewDiff;
+	private bool _restoring;
+	private bool _wasOpen;
+
+	[Parameter]
+	public bool Open { get; set; }
+
+	[Parameter]
+	public EventCallback<bool> OpenChanged { get; set; }
+
+	[Parameter]
+	public IReadOnlyList<NoteSnapshotEntry> Snapshots { get; set; }
+
+	[Parameter]
+	public string CurrentHtml { get; set; }
+
+	[Parameter]
+	public EventCallback OnSaveNow { get; set; }
+
+	[Parameter]
+	public EventCallback<NoteSnapshotEntry> OnDelete { get; set; }
+
+	[Parameter]
+	public EventCallback<NoteSnapshotEntry> OnRestore { get; set; }
+
+	private IReadOnlyList<NoteSnapshotEntry> SnapshotList => Snapshots ?? Array.Empty<NoteSnapshotEntry>();
+
+	protected override void OnParametersSet()
+	{
+		if (!Open && _wasOpen)
+			ClosePreview();
+		_wasOpen = Open;
+	}
+
+	private Task OnVisibleChanged(bool visible)
+	{
+		if (!visible)
+			ClosePreview();
+		return OpenChanged.InvokeAsync(visible);
+	}
+
+	private void OpenPreview(NoteSnapshotEntry snapshot)
+	{
+		if (snapshot == null)
+			return;
+		_previewSnapshot = snapshot;
+		_previewDiff = NoteContentDiffer.DiffHtml(CurrentHtml, snapshot.HtmlContent);
+	}
+
+	private void ClosePreview()
+	{
+		_previewSnapshot = null;
+		_previewDiff = null;
+	}
+
+	private async Task ConfirmRestoreAsync()
+	{
+		if (_restoring || _previewSnapshot == null)
+			return;
+
+		_restoring = true;
+		try
+		{
+			await OnRestore.InvokeAsync(_previewSnapshot);
+		}
+		finally
+		{
+			_restoring = false;
+		}
+	}
+
+	private static string LineClass(NoteDiffLine line)
+	{
+		switch (line.Change)
+		{
+			case NoteDiffChange.Added:
+				return "note-diff-line note-diff-add";
+			case NoteDiffChange.Removed:
+				return "note-diff-line note-diff-del";
+			case NoteDiffChange.Gap:
+				return "note-diff-line note-diff-gap";
+			default:
+				return "note-diff-line";
+		}
+	}
+
+	private static string Prefix(NoteDiffLine line)
+	{
+		switch (line.Change)
+		{
+			case NoteDiffChange.Added:
+				return "+ ";
+			case NoteDiffChange.Removed:
+				return "− ";
+			default:
+				return line.Change == NoteDiffChange.Gap ? string.Empty : "  ";
+		}
+	}
+}

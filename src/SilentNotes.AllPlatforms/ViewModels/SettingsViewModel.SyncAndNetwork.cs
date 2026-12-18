@@ -412,6 +412,16 @@ namespace SilentNotes.ViewModels
         }
 
         /// <summary>
+        /// Gets or sets whether Booky, the password vault, Abro tabs, and RSS refresh on unmetered
+        /// networks in the background.
+        /// </summary>
+        public bool BackgroundSyncSecondaryStores
+        {
+            get { return Model.BackgroundSyncSecondaryStores; }
+            set { SetProperty(Model.BackgroundSyncSecondaryStores, value, (bool v) => Model.BackgroundSyncSecondaryStores = v); }
+        }
+
+        /// <summary>
         /// Gets the command to reset the cloud settings.
         /// </summary>
         public ICommand ClearCloudSettingsCommand { get; private set; }

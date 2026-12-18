@@ -59,6 +59,7 @@
 @inject IDocumentReaderService DocumentReaderService
 @inject IPasswordVaultService PasswordVaultService
 @inject IPasswordVaultSyncService PasswordVaultSyncService
+@inject IBiometricUnlockService BiometricUnlockService
 @inject ITelegramService TelegramService
 @inject IWebdavQuickSaveService WebdavQuickSaveService
 @inject IRssArticleCacheService RssArticleCacheService
@@ -404,6 +405,15 @@
 						Immediate="true" Clearable="true" Placeholder="@LanguageService["password_search"]" />
 				</MudPaper>
 				<MudIconButton Class="ml-1" Icon="@Icons.Material.Filled.FileUpload" OnClick="@ImportPasswordsAsync" title="@LanguageService["password_import"]" />
+				<MudMenu Dense="true" AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight" Class="ml-1">
+					<ActivatorContent>
+						<MudIconButton OnClick="@context.ToggleAsync" Icon="@Icons.Material.Filled.FileDownload" title="@LanguageService["password_export"]" />
+					</ActivatorContent>
+					<ChildContent>
+						<MudMenuItem OnClick="@ExportPasswordsJsonAsync">@LanguageService["password_export_json"]</MudMenuItem>
+						<MudMenuItem OnClick="@ExportPasswordsEncryptedAsync">@LanguageService["password_export_encrypted"]</MudMenuItem>
+					</ChildContent>
+				</MudMenu>
 				@if (_passwordViewModel.HasPin)
 				{
 					<MudIconButton Class="ml-1" Icon="@Icons.Material.Filled.Dialpad" OnClick="@(() => _passwordViewModel.ClearPinCommand.Execute(null))" title="@LanguageService["password_pin_clear"]" />
@@ -411,6 +421,13 @@
 				else
 				{
 					<MudIconButton Class="ml-1" Icon="@Icons.Material.Filled.Dialpad" OnClick="@(() => _passwordViewModel.ShowPinSetupCommand.Execute(null))" title="@LanguageService["password_pin_setup"]" />
+				}
+				@if (_passwordViewModel.ShowBiometricToggle)
+				{
+					<MudIconButton Class="ml-1" Icon="@Icons.Material.Filled.Fingerprint"
+						Color="@(_passwordViewModel.HasVaultBiometric ? Color.Primary : Color.Default)"
+						OnClick="@ToggleVaultBiometricAsync"
+						title="@(_passwordViewModel.HasVaultBiometric ? LanguageService["biometric_toggle_off"] : LanguageService["biometric_toggle_on"])" />
 				}
 				<MudIconButton Class="ml-1" Icon="@Icons.Material.Filled.VpnKey" OnClick="@(() => _passwordViewModel.OpenAutofillSettingsCommand.Execute(null))" title="@LanguageService["password_autofill"]" />
 				<MudIconButton Class="ml-1" Icon="@Icons.Material.Filled.Lock" OnClick="@(() => _passwordViewModel.LockCommand.Execute(null))" title="@LanguageService["password_lock"]" />
@@ -451,6 +468,7 @@
 		<MudSpacer />
 
 	@* Command palette / global search *@
+	<MudIconButton OnClick="@(() => Navigation.NavigateTo(RouteNames.Agenda))" Icon="@Icons.Material.Filled.Today" Color="Color.Inherit" title="@LanguageService["agenda_title"]" />
 	<MudIconButton OnClick="@(() => Navigation.NavigateTo(RouteNames.GlobalSearch))" Icon="@Icons.Material.Filled.Bolt" Color="Color.Inherit" title="@LanguageService["global_search_title"]" />
 
 	@* Synchronization *@
@@ -472,6 +490,7 @@
 			<MudMenuItem OnClick="@(() => ViewModel.NewNoteCommand.Execute(null))" Icon="@IconService.GetSvgLink(IconNames.NoteTextOutline)">@LanguageService["note_create_new"]</MudMenuItem>
 			<MudMenuItem OnClick="@(() => ViewModel.NewChecklistCommand.Execute(null))" Icon="@IconService.GetSvgLink(IconNames.OrderBoolAscendingVariant)">@LanguageService["checklist_create_new"]</MudMenuItem>
 			<MudMenuItem OnClick="@(() => Navigation.NavigateTo(RouteNames.RecycleBin))" Icon="@IconService[IconNames.DeleteEmpty]">@LanguageService["show_recyclebin"]</MudMenuItem>
+			<MudMenuItem OnClick="@(() => Navigation.NavigateTo(RouteNames.Agenda))" Icon="@Icons.Material.Filled.Today">@LanguageService["agenda_title"]</MudMenuItem>
 
 			<MudMenu Label="@LanguageService["import_export"]">
 				<MudMenuItem OnClick="@(() => Navigation.NavigateTo(RouteNames.Import))" Icon="@IconService[IconNames.Import]">@LanguageService["show_import"]</MudMenuItem>

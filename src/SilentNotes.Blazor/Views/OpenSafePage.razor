@@ -18,6 +18,7 @@
 @inject IJSRuntime JSRuntime
 @inject INavigationService Navigation
 @inject ISafeKeyService SafeKeyService
+@inject IBiometricUnlockService BiometricUnlockService
 
 <style type="text/css">
 </style>
@@ -59,6 +60,20 @@
 				<p class="my-4">@LanguageService["safe_open_new"]</p>
 			}
 
+			@if (ViewModel.SafeExists && ViewModel.HasSafeBiometric && ViewModel.BiometricCanEnroll)
+			{
+				<MudStack Class="mb-4" Row="true" Spacing="1" AlignItems="AlignItems.Center">
+					<MudButton Color="Color.Primary" Variant="Variant.Filled"
+						StartIcon="@Icons.Material.Filled.Fingerprint"
+						OnClick="@UnlockWithBiometricAsync">@LanguageService["biometric_unlock"]</MudButton>
+					<MudButton Variant="Variant.Text" OnClick="@DisableSafeBiometric">@LanguageService["biometric_toggle_off"]</MudButton>
+				</MudStack>
+			}
+			else if (ViewModel.BiometricNeedsEnrollment)
+			{
+				<MudText Typo="Typo.caption" Class="mb-3 mud-text-secondary">@LanguageService["biometric_none_enrolled"]</MudText>
+			}
+
 			<MudForm>
 				<MudTextFieldEx T="SecureString" @bind-Value="ViewModel.Password"
 					AutoFocus="true"
@@ -80,9 +95,15 @@
 				}
 			</MudForm>
 
+			@if (ViewModel.BiometricCanEnroll && !ViewModel.HasSafeBiometric)
+			{
+				<MudCheckBox T="bool" @bind-Value="ViewModel.RememberWithBiometric" Class="mt-3" Color="Color.Primary"
+					Label="@LanguageService["biometric_enable"]" />
+			}
+
 			<MudStack Class="my-4" Row="true" Justify="Justify.FlexEnd" Spacing="1">
 				<MudButton OnClick="@(() => Navigation.NavigateTo(RouteNames.NoteRepository))" Color="Color.Default" Variant="Variant.Filled">@LanguageService["cancel"]</MudButton>
-				<MudButton @ref="_okButton" OnClick="@(() => ViewModel.OkCommand.Execute(null))" Color="Color.Primary" Variant="Variant.Filled">@LanguageService["ok"]</MudButton>
+				<MudButton @ref="_okButton" OnClick="@SubmitAsync" Color="Color.Primary" Variant="Variant.Filled">@LanguageService["ok"]</MudButton>
 			</MudStack>
 
 			@if (!ViewModel.SafeExists)
@@ -109,6 +130,7 @@
 	{
 		if (firstRender)
 		{
+			await ViewModel.TryAutoUnlockAsync();
 			await KeyboardShortcuts.InitializeAsync(JSRuntime);
 			KeyboardShortcuts
 				.SetCloseMenuShortcut(new SnKeyboardShortcut(SnKey.Escape), OnCloseMenuOrDialog)
@@ -120,7 +142,7 @@
 	protected override void OnParametersSet()
 	{
 		IsPasswordVisible = false;
-		ViewModel = new OpenSafeViewModel(LanguageService, Navigation, FeedbackService, RandomService, SettingsService, RepositoryService, SafeKeyService, CryptoUtils.Base64StringToString(TargetRouteBase64));
+		ViewModel = new OpenSafeViewModel(LanguageService, Navigation, FeedbackService, RandomService, SettingsService, RepositoryService, SafeKeyService, CryptoUtils.Base64StringToString(TargetRouteBase64), BiometricUnlockService);
 		_secureStringConverter = new SecureStringConverter();
 	}
 
@@ -131,6 +153,21 @@
 	}
 
 	private OpenSafeViewModel ViewModel { get; set; }
+
+	private async Task SubmitAsync()
+	{
+		await ViewModel.SubmitAsync();
+	}
+
+	private async Task UnlockWithBiometricAsync()
+	{
+		await ViewModel.UnlockWithBiometricAsync();
+	}
+
+	private void DisableSafeBiometric()
+	{
+		ViewModel.DisableSafeBiometric();
+	}
 
 	/// <inheritdoc/>
 	protected override bool OnCloseMenuOrDialog()

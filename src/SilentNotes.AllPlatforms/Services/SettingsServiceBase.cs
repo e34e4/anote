@@ -91,6 +91,49 @@ namespace SilentNotes.Services
             }
         }
 
+        /// <inheritdoc/>
+        public byte[] TryReadSettingsFile()
+        {
+            try
+            {
+                string xmlFilePath = Path.Combine(GetDirectoryPath(), SettingsModel.UserSettingsFileName);
+                if (!File.Exists(xmlFilePath))
+                    return null;
+                return File.ReadAllBytes(xmlFilePath);
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+        }
+
+        /// <inheritdoc/>
+        public bool TryReplaceSettingsFile(byte[] content)
+        {
+            if (content == null || content.Length == 0)
+                return false;
+
+            try
+            {
+                string xmlFilePath = Path.Combine(GetDirectoryPath(), SettingsModel.UserSettingsFileName);
+                new AtomicFileWriter { MinValidFileSize = 16 }.Write(
+                    xmlFilePath,
+                    stream => stream.Write(content, 0, content.Length));
+                _cachedSettings = null;
+                return true;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
+        /// <inheritdoc/>
+        public void ClearCache()
+        {
+            _cachedSettings = null;
+        }
+
         /// <summary>
         /// Sub classes should override this method to change the directory, where the config is stored.
         /// </summary>
@@ -211,6 +254,9 @@ namespace SilentNotes.Services
             settings.SerializeableSocks5Password = string.IsNullOrEmpty(settings.Socks5Password)
                 ? null
                 : EncryptProperty(settings.Socks5Password);
+            settings.SerializeableManualBackupPassword = string.IsNullOrEmpty(settings.ManualBackupPassword)
+                ? null
+                : EncryptProperty(settings.ManualBackupPassword);
             if (settings.CloudFileLocations != null)
             {
                 foreach (CloudFileLocationModel location in settings.CloudFileLocations)
@@ -239,6 +285,8 @@ namespace SilentNotes.Services
                 settings.FileWebdavPassword = DecryptProperty(settings.SerializeableFileWebdavPassword);
             if (!string.IsNullOrEmpty(settings.SerializeableSocks5Password))
                 settings.Socks5Password = DecryptProperty(settings.SerializeableSocks5Password);
+            if (!string.IsNullOrEmpty(settings.SerializeableManualBackupPassword))
+                settings.ManualBackupPassword = DecryptProperty(settings.SerializeableManualBackupPassword);
             if (settings.CloudFileLocations != null)
             {
                 foreach (CloudFileLocationModel location in settings.CloudFileLocations)

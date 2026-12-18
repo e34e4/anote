@@ -58,12 +58,12 @@ namespace SilentNotes.Platforms
 
                 var preferences = GetSharedPreferences(PreferencesName, FileCreationMode.Private);
                 int defaultWidth = (int)Math.Min(screenW * 0.88f, 360 * density);
-                int defaultHeight = (int)Math.Min(screenH * 0.36f, 240 * density);
-                int minWidth = (int)(190 * density);
-                int minHeight = (int)(140 * density);
+                int defaultHeight = (int)Math.Min(screenH * 0.5f, 360 * density);
+                int minWidth = (int)Math.Min(190 * density, Math.Max(1, screenW));
+                int minHeight = (int)Math.Min(220 * density, Math.Max(1, screenH));
 
-                int winWidth = Math.Clamp(preferences.GetInt(PreferenceKeySmsWidth, defaultWidth), minWidth, screenW);
-                int winHeight = Math.Clamp(preferences.GetInt(PreferenceKeySmsHeight, defaultHeight), minHeight, screenH);
+                int winWidth = Math.Clamp(preferences.GetInt(PreferenceKeySmsWidth, defaultWidth), minWidth, Math.Max(minWidth, screenW));
+                int winHeight = Math.Clamp(preferences.GetInt(PreferenceKeySmsHeight, defaultHeight), minHeight, Math.Max(minHeight, screenH));
                 int defaultX = Math.Max(0, (screenW - winWidth) / 2);
                 int defaultY = Math.Max((int)(48 * density), (screenH - winHeight) / 4);
                 int winX = Math.Clamp(preferences.GetInt(PreferenceKeySmsX, defaultX), 0, Math.Max(0, screenW - minWidth / 2));
@@ -159,30 +159,20 @@ namespace SilentNotes.Platforms
                 card.AddView(scrollView, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MatchParent, 0, 1f));
 
-                var openBtn = new TextView(this)
-                {
-                    Text = "Open in aNote",
-                    TextSize = 12.5f,
-                    Gravity = GravityFlags.Center,
-                };
-                openBtn.SetTypeface(Typeface.DefaultBold, TypefaceStyle.Bold);
-                openBtn.SetTextColor(Color.ParseColor("#0B1120"));
-                openBtn.SetPadding((int)(10 * density), (int)(6 * density), (int)(10 * density), (int)(6 * density));
-                var openBg = new GradientDrawable();
-                openBg.SetColor(Color.ParseColor("#38BDF8"));
-                openBg.SetCornerRadius(10 * density);
-                openBtn.Background = openBg;
-                openBtn.Click += (s, e) =>
-                {
-                    HideSmsOverlay();
-                    global::SilentNotes.SmsPopupActivity.OpenConversationInMainApp(this, threadId, address);
-                };
-                var openParams = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent)
-                {
-                    TopMargin = (int)(6 * density),
-                };
-                card.AddView(openBtn, openParams);
+                global::SilentNotes.SmsPopupActions.AppendQuickActions(
+                    this,
+                    card,
+                    density,
+                    threadId,
+                    address,
+                    body,
+                    onOpen: () =>
+                    {
+                        HideSmsOverlay();
+                        global::SilentNotes.SmsPopupActivity.OpenConversationInMainApp(this, threadId, address);
+                    },
+                    onReplyFocus: PrepareSmsOverlayInput,
+                    onReplyFinished: ReleaseSmsOverlayInput);
 
                 var footerRow = new LinearLayout(this)
                 {
@@ -226,6 +216,7 @@ namespace SilentNotes.Platforms
                     Gravity = GravityFlags.Top | GravityFlags.Start,
                     X = winX,
                     Y = winY,
+                    SoftInputMode = SoftInput.AdjustPan,
                 };
 
                 _smsOverlayView = card;
@@ -255,6 +246,53 @@ namespace SilentNotes.Platforms
             }
             _smsOverlayView = null;
             _smsLayoutParams = null;
+        }
+
+        /// <summary>
+        /// The overlay is created without focus so it does not steal the keyboard from the app
+        /// underneath. A reply needs the window to become focusable, and lifted above the keyboard.
+        /// </summary>
+        private void PrepareSmsOverlayInput()
+        {
+            if (_smsLayoutParams == null || _smsOverlayView == null || _windowManager == null)
+                return;
+
+            _smsLayoutParams.Flags &= ~WindowManagerFlags.NotFocusable;
+            _smsLayoutParams.SoftInputMode = SoftInput.AdjustPan | SoftInput.StateVisible;
+
+            int screenH = Resources?.DisplayMetrics?.HeightPixels ?? 0;
+            if (screenH > 0)
+            {
+                int reserve = (int)(screenH * 0.42f);
+                int bottom = _smsLayoutParams.Y + Math.Max(0, _smsLayoutParams.Height);
+                if (bottom > screenH - reserve)
+                    _smsLayoutParams.Y = Math.Max(0, screenH - reserve - _smsLayoutParams.Height);
+            }
+
+            try
+            {
+                _windowManager.UpdateViewLayout(_smsOverlayView, _smsLayoutParams);
+            }
+            catch (Exception)
+            {
+            }
+        }
+
+        private void ReleaseSmsOverlayInput()
+        {
+            if (_smsLayoutParams == null || _smsOverlayView == null || _windowManager == null)
+                return;
+
+            _smsLayoutParams.Flags |= WindowManagerFlags.NotFocusable;
+            _smsLayoutParams.SoftInputMode = SoftInput.AdjustPan | SoftInput.StateHidden;
+            try
+            {
+                _windowManager.UpdateViewLayout(_smsOverlayView, _smsLayoutParams);
+            }
+            catch (Exception)
+            {
+            }
+            SaveSmsBounds();
         }
 
         private void SaveSmsBounds()

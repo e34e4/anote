@@ -153,9 +153,9 @@
 		<MudNavLink OnClick="() => ViewModel.NewNoteCommand.Execute(null)" Icon="@IconService.GetSvgLink(IconNames.NoteTextOutline)">@LanguageService["note_create_new"]</MudNavLink>
 		<MudNavLink OnClick="() => ViewModel.NewChecklistCommand.Execute(null)" Icon="@IconService.GetSvgLink(IconNames.OrderBoolAscendingVariant)">@LanguageService["checklist_create_new"]</MudNavLink>
 		<MudDivider Class="my-1" />
-		@foreach (NoteTemplateDefinition template in NoteTemplateCatalog.GetAll())
+		@foreach (NoteTemplateDefinition template in ViewModel.GetNoteTemplates())
 		{
-			<MudNavLink OnClick="@(() => ViewModel.NewNoteFromTemplateCommand.Execute(template.Id))" Icon="@Icons.Material.Filled.Description">@LanguageService[template.NameKey]</MudNavLink>
+			<MudNavLink OnClick="@(() => ViewModel.NewNoteFromTemplateCommand.Execute(template.Id))" Icon="@Icons.Material.Filled.Description">@template.ResolveName(key => LanguageService[key])</MudNavLink>
 		}
 	</ChildContent>
 </MudMenu>

@@ -37,6 +37,9 @@ namespace SilentNotes.Models
         private List<string> _transferCodeHistory;
         private List<NotificationTriggerModel> _notificationTriggers;
         private List<AutomationRuleModel> _automationRules;
+        private List<AutomationRuleRunModel> _automationRunLog;
+        private List<string> _automationFireKeys;
+        private List<CustomNoteTemplateModel> _customNoteTemplates;
         private List<string> _filterTags;
         private List<int> _mainTabOrder;
         private List<int> _hiddenMainTabs;
@@ -48,6 +51,7 @@ namespace SilentNotes.Models
         {
             Revision = NewestSupportedRevision;
             AutoSyncMode = AutoSynchronizationMode.CostFreeInternetOnly;
+            BackgroundSyncSecondaryStores = true;
             FontScale = 1.0;
             // aNote starts with a plain black background instead of the wallpaper of SilentNotes.
             UseSolidColorTheme = true;
@@ -141,7 +145,15 @@ namespace SilentNotes.Models
             LanBridgeAccessToken = string.Empty;
             LanBridgeAllowWrites = true;
             ManualBackupFolder = string.Empty;
+            ManualBackupEncrypt = false;
+            ManualBackupScheduleEnabled = false;
+            ManualBackupIntervalHours = 24;
+            ManualBackupRetentionCount = 0;
             AutomationRules = new List<AutomationRuleModel>();
+            AutomationRunLog = new List<AutomationRuleRunModel>();
+            AutomationFireKeys = new List<string>();
+            AgendaNotificationHour = 8;
+            CustomNoteTemplates = new List<CustomNoteTemplateModel>();
         }
 
         /// <summary>
@@ -344,6 +356,14 @@ namespace SilentNotes.Models
         /// </summary>
         [XmlElement("auto_sync_mode")]
         public AutoSynchronizationMode AutoSyncMode { get; set; }
+
+        /// <summary>
+        /// Gets or sets a value indicating whether Wi-Fi background sync also refreshes Booky,
+        /// the password vault, Abro tabs, and RSS (including keyword notifications).
+        /// Notes keep using <see cref="AutoSyncMode"/>.
+        /// </summary>
+        [XmlElement("background_sync_secondary_stores")]
+        public bool BackgroundSyncSecondaryStores { get; set; }
 
         /// <summary>
         /// Gets or sets the transfer code corresponding with the current repository.
@@ -955,6 +975,50 @@ namespace SilentNotes.Models
         [XmlElement("manual_backup_folder")]
         public string ManualBackupFolder { get; set; }
 
+        /// <summary>
+        /// Gets or sets a value indicating whether manual and scheduled backups are written as a
+        /// password-encrypted <c>.anotebak</c> archive instead of a readable folder.
+        /// </summary>
+        [XmlElement("manual_backup_encrypt")]
+        public bool ManualBackupEncrypt { get; set; }
+
+        /// <summary>
+        /// Gets or sets the backup password in plain text (not serialized directly). It is kept so
+        /// a scheduled backup can seal the archive without asking again.
+        /// </summary>
+        [XmlIgnore]
+        public string ManualBackupPassword { get; set; }
+
+        /// <summary>Gets or sets the device-protected backup password.</summary>
+        [XmlElement("manual_backup_password")]
+        public string SerializeableManualBackupPassword { get; set; }
+
+        /// <summary>Gets a value indicating whether the protected backup password should be serialized.</summary>
+        public bool SerializeableManualBackupPasswordSpecified
+        {
+            get { return !string.IsNullOrEmpty(SerializeableManualBackupPassword); }
+        }
+
+        /// <summary>
+        /// Gets or sets a value indicating whether local backups are created automatically.
+        /// </summary>
+        [XmlElement("manual_backup_schedule")]
+        public bool ManualBackupScheduleEnabled { get; set; }
+
+        /// <summary>
+        /// Gets or sets how many hours to wait between scheduled backups. Values below 1 are
+        /// treated as 24 hours.
+        /// </summary>
+        [XmlElement("manual_backup_interval_hours")]
+        public int ManualBackupIntervalHours { get; set; }
+
+        /// <summary>
+        /// Gets or sets how many timestamped backups to keep in the backup folder.
+        /// Zero keeps every backup.
+        /// </summary>
+        [XmlElement("manual_backup_retention")]
+        public int ManualBackupRetentionCount { get; set; }
+
         /// <inheritdoc/>
         [XmlIgnore]
         public bool HasSocks5Config =>
@@ -1008,6 +1072,51 @@ namespace SilentNotes.Models
         {
             get { return _automationRules ?? (_automationRules = new List<AutomationRuleModel>()); }
             set { _automationRules = value; }
+        }
+
+        /// <summary>
+        /// Gets or sets the newest automation runs (the engine keeps 20).
+        /// </summary>
+        [XmlArray("automation_run_log")]
+        [XmlArrayItem("run")]
+        public List<AutomationRuleRunModel> AutomationRunLog
+        {
+            get { return _automationRunLog ?? (_automationRunLog = new List<AutomationRuleRunModel>()); }
+            set { _automationRunLog = value; }
+        }
+
+        /// <summary>
+        /// Gets or sets keys of agenda triggers that already fired, so a repeating check does not run them again.
+        /// </summary>
+        [XmlArray("automation_fire_keys")]
+        [XmlArrayItem("key")]
+        public List<string> AutomationFireKeys
+        {
+            get { return _automationFireKeys ?? (_automationFireKeys = new List<string>()); }
+            set { _automationFireKeys = value; }
+        }
+
+        /// <summary>
+        /// Gets or sets a value indicating whether a daily local notification lists today's agenda.
+        /// </summary>
+        [XmlElement("agenda_daily_notification")]
+        public bool AgendaDailyNotificationEnabled { get; set; }
+
+        /// <summary>
+        /// Gets or sets the local hour (0-23) of the daily agenda notification.
+        /// </summary>
+        [XmlElement("agenda_notification_hour")]
+        public int AgendaNotificationHour { get; set; }
+
+        /// <summary>
+        /// Gets or sets user-defined note templates. Built-in templates are not stored here.
+        /// </summary>
+        [XmlArray("custom_note_templates")]
+        [XmlArrayItem("template")]
+        public List<CustomNoteTemplateModel> CustomNoteTemplates
+        {
+            get { return _customNoteTemplates ?? (_customNoteTemplates = new List<CustomNoteTemplateModel>()); }
+            set { _customNoteTemplates = value; }
         }
 
         /// <summary>

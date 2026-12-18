@@ -69,11 +69,34 @@ jobs:
         "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
 
   ##############################################################################
+  # Unit tests. Store builds and the GitHub release wait for this job.
+  # Same project as .github/workflows/test-anote.yml, pinned to Dotnet_Version.
+  ##############################################################################
+  job_test:
+    runs-on: ubuntu-latest
+
+    steps:
+    - name: Checkout
+      uses: actions/checkout@v5
+
+    - name: Install .NET
+      uses: actions/setup-dotnet@v5
+      with:
+        dotnet-version: ${{ env.Dotnet_Version }}
+
+    - name: Restore
+      run: dotnet restore src/Tests/SilentNotesTest/AnoteTest.csproj
+
+    - name: Test
+      run: dotnet test src/Tests/SilentNotesTest/AnoteTest.csproj --configuration Release --no-restore --verbosity normal
+
+  ##############################################################################
   # Android apk builds (android-arm;android-arm64;android-x64)
   # Platforms are defined in the *.csproj
   ##############################################################################
   job_build_android:
-    if: ${{ inputs.build-android }}
+    needs: [job_test]
+    if: ${{ success() && inputs.build-android }}
   
     runs-on: windows-latest
     strategy:
@@ -202,8 +225,8 @@ jobs:
   # Windows
   ##############################################################################
   job_build_windows:
-    needs: [job_version]
-    if: ${{ inputs.build-windows }}
+    needs: [job_version, job_test]
+    if: ${{ success() && inputs.build-windows }}
     strategy:
       matrix:
         platform: [x64,x86]
@@ -307,7 +330,7 @@ jobs:
   ##############################################################################
   job_package:
     needs: [job_version, job_build_windows]
-    if: ${{ inputs.build-windows }}
+    if: ${{ success() && inputs.build-windows }}
     runs-on: windows-latest
 
     steps:
@@ -353,8 +376,8 @@ jobs:
   # Publish release on Github
   ##############################################################################
   job_publish_release:
-    needs: [job_version, job_build_android]
-    if: ${{ inputs.publish-release }}
+    needs: [job_version, job_test, job_build_android]
+    if: ${{ success() && inputs.publish-release }}
 
     runs-on: windows-latest
 
@@ -381,6 +404,13 @@ jobs:
         New-Item -Path ".\publish" -ItemType "directory"
         Move-Item -Path .\downloaddirectory\*.apk -Destination .\publish
 
+    # Prefer fastlane/.../changelogs/{ApplicationVersion}.txt. If it is missing, use the
+    # matching section in releasenotes.md, then commits since the previous v1.* tag.
+    # fetch-depth: 0 on the checkout above is required for the git fallback.
+    - name: Resolve release notes
+      shell: pwsh
+      run: pwsh -File tools/resolve-release-notes.ps1 -IntegerVersion "${{ needs.job_version.outputs.integer_version }}" -DisplayVersion "${{ needs.job_version.outputs.formatted_version }}" -OutputPath release-notes.txt
+
     - name: release
       uses: softprops/action-gh-release@v3
       id: create_release
@@ -389,11 +419,10 @@ jobs:
         prerelease: false
         name: ${{ env.Version_Title }}
         tag_name: ${{ env.Tag }}
-        body_path: ${{ env.Change_Log }}
+        body_path: ./release-notes.txt
         files: |
           ./publish/*.apk
       env:
         GITHUB_TOKEN: ${{ github.token }}
         Version_Title: "Version ${{needs.job_version.outputs.formatted_version}}"
-        Tag: "v${{needs.job_version.outputs.formatted_version}}"
-        Change_Log: "./fastlane/metadata/android/en-US/changelogs/${{needs.job_version.outputs.integer_version}}.txt" 
+        Tag: "v${{needs.job_version.outputs.formatted_version}}" 

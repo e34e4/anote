@@ -1,23 +1,31 @@
 #!/usr/bin/env python3
-"""Read-only LAN viewer for aNote's encrypted WebDAV repository (Notes, Clip, Contacts)."""
+"""Desktop companion for aNote's encrypted WebDAV repository.
+
+Binds to 127.0.0.1 unless ANOTE_WEB_HOST says otherwise. A non-loopback bind
+requires a session token. Notes and clipboard can be edited; the save path
+merges with a fresh download through NoteRepositoryMerger before PUT.
+"""
 
 from __future__ import annotations
 
 import base64
 import json
 import os
+import secrets
 import shutil
 import subprocess
+import tempfile
 import threading
 import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
-from urllib.parse import urljoin, urlparse
+from urllib.parse import parse_qs, urljoin, urlparse
 
-DEFAULT_HOST = "0.0.0.0"
+DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8787
+SESSION_COOKIE = "anote_web_session"
 # Public defaults stay blank. Personal values live in gitignored local.json.
 DEFAULT_WEBDAV_URL = ""
 DEFAULT_USERNAME = ""
@@ -45,7 +53,36 @@ def save_local_config(state: "AppState") -> None:
         "remote_file": state.remote_file,
         "transfer_code": state.transfer_code,
     }
+    if state.session_token:
+        payload["session_token"] = state.session_token
     LOCAL_CONFIG_PATH.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+
+
+def host_requires_token(host: str) -> bool:
+    """Loopback serves without a token. Every other bind requires one."""
+    name = (host or "").strip().lower()
+    if name in {"127.0.0.1", "localhost", "::1"}:
+        return False
+    if name.startswith("127."):
+        return False
+    return True
+
+
+def tokens_match(presented: str, expected: str) -> bool:
+    if not presented or not expected or len(presented) != len(expected):
+        return False
+    return secrets.compare_digest(presented, expected)
+
+
+def cookie_value(header: str | None, name: str) -> str:
+    if not header:
+        return ""
+    prefix = name + "="
+    for part in header.split(";"):
+        item = part.strip()
+        if item.startswith(prefix):
+            return item[len(prefix) :]
+    return ""
 
 
 class AppState:
@@ -62,9 +99,14 @@ class AppState:
         self.last_error = None
         self.repository_id = None
         self.revision = None
+        self.session_token = str(local.get("session_token") or "").strip()
+        self.auth_required = False
         self.notes: list[dict[str, Any]] = []
         self.clipboard: list[dict[str, Any]] = []
         self.contacts: list[dict[str, Any]] = []
+        self.bookmarks: list[dict[str, Any]] = []
+        self.cipher = b""
+        self.etag: str | None = None
 
     def snapshot(self) -> dict[str, Any]:
         with self.lock:
@@ -79,12 +121,15 @@ class AppState:
                 "last_error": self.last_error,
                 "repository_id": self.repository_id,
                 "revision": self.revision,
+                "auth_required": self.auth_required,
                 "note_count": len(self.notes),
                 "clipboard_count": len(self.clipboard),
                 "contact_count": len(self.contacts),
+                "bookmark_count": len(self.bookmarks),
                 "notes": list(self.notes),
                 "clipboard": list(self.clipboard),
                 "contacts": list(self.contacts),
+                "bookmarks": list(self.bookmarks),
             }
 
 
@@ -132,16 +177,17 @@ def basic_auth_header(username: str, password: str) -> str:
     return f"Basic {token}"
 
 
-def download_repository() -> tuple[bytes | None, str | None]:
+def download_repository() -> tuple[bytes | None, str | None, str | None]:
+    """Returns (cipher, etag, error)."""
     with STATE.lock:
         if not STATE.connected or not STATE.password:
-            return None, "Not connected"
+            return None, None, "Not connected"
         url, url_err = join_webdav(STATE.webdav_url, STATE.remote_file)
         username = STATE.username
         password = STATE.password
 
     if url_err:
-        return None, url_err
+        return None, None, url_err
     assert url is not None
 
     req = urllib.request.Request(url, method="GET")
@@ -149,11 +195,11 @@ def download_repository() -> tuple[bytes | None, str | None]:
     req.add_header("Accept", "application/octet-stream, */*")
     try:
         with urllib.request.urlopen(req, timeout=60) as resp:
-            return resp.read(), None
+            return resp.read(), resp.headers.get("ETag"), None
     except urllib.error.HTTPError as exc:
-        return None, format_http_error(exc, url)
+        return None, None, format_http_error(exc, url)
     except Exception as exc:  # noqa: BLE001
-        return None, str(exc)
+        return None, None, str(exc)
 
 
 def format_http_error(exc: urllib.error.HTTPError, url: str) -> str:
@@ -269,7 +315,7 @@ def refresh_now() -> str | None:
     if not code:
         return "Transfer code required"
 
-    cipher, err = download_repository()
+    cipher, etag, err = download_repository()
     if err:
         with STATE.lock:
             STATE.last_error = err
@@ -286,13 +332,148 @@ def refresh_now() -> str | None:
     assert payload is not None
 
     with STATE.lock:
+        STATE.cipher = cipher
+        STATE.etag = etag
         STATE.repository_id = payload.get("repository_id")
         STATE.revision = payload.get("revision")
         STATE.notes = payload.get("notes") or []
         STATE.clipboard = payload.get("clipboard") or []
         STATE.contacts = payload.get("contacts") or []
+        STATE.bookmarks = payload.get("bookmarks") or []
         STATE.last_error = None
         STATE.last_refresh = utc_now()
+    return None
+
+
+def upload_repository(cipher: bytes, etag: str | None) -> tuple[str | None, str | None, bool]:
+    """PUT cipher. Returns (new etag, error, conflict)."""
+    with STATE.lock:
+        if not STATE.connected or not STATE.password:
+            return None, "Not connected", False
+        url, url_err = join_webdav(STATE.webdav_url, STATE.remote_file)
+        username = STATE.username
+        password = STATE.password
+
+    if url_err:
+        return None, url_err, False
+    assert url is not None
+
+    req = urllib.request.Request(url, data=cipher, method="PUT")
+    req.add_header("Authorization", basic_auth_header(username, password))
+    req.add_header("Content-Type", "application/octet-stream")
+    if etag:
+        req.add_header("If-Match", etag)
+    try:
+        with urllib.request.urlopen(req, timeout=120) as resp:
+            return resp.headers.get("ETag"), None, False
+    except urllib.error.HTTPError as exc:
+        conflict = exc.code in (409, 412)
+        return None, format_http_error(exc, url), conflict
+    except Exception as exc:  # noqa: BLE001
+        return None, str(exc), False
+
+
+def merge_edit(baseline: bytes, remote: bytes, edit: dict[str, Any]) -> tuple[bytes | None, str | None]:
+    err = ensure_decrypt_built()
+    if err:
+        return None, err
+    dll = find_decrypt_dll()
+    assert dll is not None
+    with STATE.lock:
+        code = STATE.transfer_code
+    if not code:
+        return None, "Transfer code required"
+
+    with tempfile.TemporaryDirectory(prefix="anote-web-") as tmp:
+        root = Path(tmp)
+        baseline_path = root / "baseline.bin"
+        remote_path = root / "remote.bin"
+        edit_path = root / "edit.json"
+        baseline_path.write_bytes(baseline)
+        remote_path.write_bytes(remote)
+        edit_path.write_text(json.dumps(edit), encoding="utf-8")
+        try:
+            proc = subprocess.run(
+                [
+                    "dotnet",
+                    str(dll),
+                    "--apply",
+                    "--code",
+                    code,
+                    "--baseline",
+                    str(baseline_path),
+                    "--remote",
+                    str(remote_path),
+                    "--edit",
+                    str(edit_path),
+                ],
+                capture_output=True,
+                timeout=180,
+            )
+        except Exception as exc:  # noqa: BLE001
+            return None, str(exc)
+
+    if proc.returncode != 0 or not proc.stdout:
+        msg = (proc.stderr or proc.stdout or b"").decode("utf-8", errors="replace").strip()
+        return None, msg or f"merge exited {proc.returncode}"
+    return proc.stdout, None
+
+
+def remember_payload(cipher: bytes, etag: str | None, payload: dict[str, Any]) -> None:
+    with STATE.lock:
+        STATE.cipher = cipher
+        STATE.etag = etag
+        STATE.repository_id = payload.get("repository_id")
+        STATE.revision = payload.get("revision")
+        STATE.notes = payload.get("notes") or []
+        STATE.clipboard = payload.get("clipboard") or []
+        STATE.contacts = payload.get("contacts") or []
+        STATE.bookmarks = payload.get("bookmarks") or []
+        STATE.last_error = None
+        STATE.last_refresh = utc_now()
+
+
+def save_edit(edit: dict[str, Any]) -> str | None:
+    """Merge the edit with a fresh download, then PUT. One retry on a mid-air collision."""
+    with STATE.lock:
+        if not STATE.connected:
+            return "Not connected"
+        baseline = STATE.cipher
+        code = STATE.transfer_code
+    if not baseline:
+        return "Refresh the repository before editing"
+    if not code:
+        return "Transfer code required"
+
+    remote, etag, err = download_repository()
+    if err:
+        return err
+    assert remote is not None
+
+    merged, err = merge_edit(baseline, remote, edit)
+    if err:
+        return err
+    assert merged is not None
+
+    new_etag, err, conflict = upload_repository(merged, etag)
+    if conflict:
+        remote, etag, err = download_repository()
+        if err:
+            return err
+        assert remote is not None
+        merged, err = merge_edit(baseline, remote, edit)
+        if err:
+            return err
+        assert merged is not None
+        new_etag, err, conflict = upload_repository(merged, etag)
+    if err:
+        return err
+
+    payload, err = decrypt_repository(merged, code)
+    if err:
+        return "Saved, but the merged repository could not be read back: " + err
+    assert payload is not None
+    remember_payload(merged, new_etag, payload)
     return None
 
 
@@ -375,12 +556,20 @@ INDEX_HTML = """<!DOCTYPE html>
     }
     .note-html img { max-width: 100%; }
     .locked { color: var(--muted); font-style: italic; }
+    textarea.editor {
+      width: 100%; min-height: 9rem; margin-top: 0.6rem; padding: 0.7rem;
+      border-radius: 8px; border: 1px solid var(--line); background: #0d120c;
+      color: var(--ink); font-family: var(--mono); font-size: 0.88rem;
+    }
+    .backlinks { margin-top: 0.7rem; color: var(--muted); font-size: 0.85rem; }
+    .backlinks button { margin: 0.2rem 0.35rem 0 0; }
+    a.bookmark { color: var(--accent); }
   </style>
 </head>
 <body>
   <main>
     <h1>aNote web</h1>
-    <p class="tagline">Read-only LAN viewer for Notes, Clip and Contacts from WebDAV.</p>
+    <p class="tagline">Notes, Clip, Contacts and Bookmarks from WebDAV. Edits merge before they are saved.</p>
 
     <form id="connect-form" autocomplete="off">
       <label for="webdav_url">WebDAV URL</label>
@@ -410,20 +599,26 @@ INDEX_HTML = """<!DOCTYPE html>
     <div class="tabs row" style="margin-top:0">
       <button type="button" class="tab active" data-tab="notes">Notes</button>
       <button type="button" class="tab" data-tab="clipboard">Clip</button>
+      <button type="button" class="tab" data-tab="bookmarks">Bookmarks</button>
       <button type="button" class="tab" data-tab="contacts">Contacts</button>
     </div>
 
     <section class="panel" id="panel-notes"><div class="empty">Connect to load notes.</div></section>
     <section class="panel" id="panel-clipboard" hidden><div class="empty">No clips.</div></section>
+    <section class="panel" id="panel-bookmarks" hidden><div class="empty">No bookmarks.</div></section>
     <section class="panel" id="panel-contacts" hidden><div class="empty">No contacts.</div></section>
   </main>
   <script>
     const $ = (id) => document.getElementById(id);
+    window.ANOTE_TOKEN = %%ANOTE_TOKEN_JS%%;
     let formSeeded = false;
     let current = null;
     let activeTab = "notes";
 
     async function api(path, opts) {
+      opts = opts || {};
+      opts.headers = Object.assign({}, opts.headers || {});
+      if (window.ANOTE_TOKEN) opts.headers["X-Anote-Token"] = window.ANOTE_TOKEN;
       const res = await fetch(path, opts);
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || res.statusText);
@@ -444,7 +639,7 @@ INDEX_HTML = """<!DOCTYPE html>
       $("status").innerHTML = `
         <dl>
           <dt>connected</dt><dd>${s.connected ? "yes" : "no"}</dd>
-          <dt>notes / clip / contacts</dt><dd>${s.note_count} / ${s.clipboard_count} / ${s.contact_count}</dd>
+          <dt>notes / clip / bookmarks</dt><dd>${s.note_count} / ${s.clipboard_count} / ${s.bookmark_count || 0}</dd>
           <dt>revision</dt><dd>${escapeHtml(s.revision || "—")}</dd>
           <dt>last refresh</dt><dd>${escapeHtml(s.last_refresh || "—")}</dd>
           <dt>error</dt><dd class="${s.last_error ? "err" : ""}">${escapeHtml(s.last_error || "—")}</dd>
@@ -458,61 +653,196 @@ INDEX_HTML = """<!DOCTYPE html>
       });
       $("panel-notes").hidden = name !== "notes";
       $("panel-clipboard").hidden = name !== "clipboard";
+      $("panel-bookmarks").hidden = name !== "bookmarks";
       $("panel-contacts").hidden = name !== "contacts";
+    }
+
+    function noteComposer() {
+      return `<div class="item" style="cursor:default">
+        <div class="meta">new note</div>
+        <textarea class="editor" id="new-note" placeholder="HTML for a new note"></textarea>
+        <div class="row"><button type="button" id="save-new-note">Save new note</button></div>
+      </div>`;
+    }
+
+    function fillNote(view, note) {
+      if (note.locked) {
+        view.innerHTML = '<div class="locked">This note is in a safe and stays locked.</div>';
+        return;
+      }
+      view.innerHTML = '<div class="note-html"></div><textarea class="editor"></textarea><div class="row"><button type="button" class="save-note">Save note</button></div><div class="backlinks"></div>';
+      view.querySelector(".note-html").innerHTML = note.html || "";
+      view.querySelector("textarea").value = note.html || "";
+      const links = note.backlinks || [];
+      const box = view.querySelector(".backlinks");
+      if (!links.length) {
+        box.textContent = "No backlinks.";
+      } else {
+        box.textContent = "Backlinks: ";
+        links.forEach((link) => {
+          const button = document.createElement("button");
+          button.type = "button";
+          button.className = "secondary";
+          button.textContent = link.title || "(note)";
+          button.addEventListener("click", (ev) => {
+            ev.stopPropagation();
+            openNoteById(link.id);
+          });
+          box.appendChild(button);
+        });
+      }
+      view.querySelector(".save-note").addEventListener("click", async (ev) => {
+        ev.stopPropagation();
+        try {
+          const saved = await api("/api/note", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ id: note.id, html: view.querySelector("textarea").value }),
+          });
+          render(saved);
+        } catch (err) {
+          alert(err.message || String(err));
+        }
+      });
     }
 
     function renderNotes(notes) {
       const panel = $("panel-notes");
-      if (!notes || !notes.length) {
-        panel.innerHTML = '<div class="empty">No notes.</div>';
-        return;
-      }
-      const sorted = [...notes].sort((a, b) => (b.pinned === true) - (a.pinned === true));
-      panel.innerHTML = sorted.map((n, i) => `
+      const sorted = [...(notes || [])].sort((a, b) => (b.pinned === true) - (a.pinned === true));
+      const rows = sorted.map((n, i) => `
         <div class="item" data-idx="${i}">
           <div class="meta">${n.pinned ? "pinned · " : ""}${n.locked ? "locked · " : ""}${(n.tags || []).join(", ") || "untagged"} · ${(n.id || "").slice(0, 8)}</div>
           <div class="text">${escapeHtml(n.title || "(note)")}</div>
           <div class="note-view" id="note-view-${i}"></div>
         </div>`).join("");
-      [...panel.querySelectorAll(".item")].forEach((el) => {
+      panel.innerHTML = noteComposer() + (rows || '<div class="empty">No notes.</div>');
+      $("save-new-note").addEventListener("click", async (ev) => {
+        ev.stopPropagation();
+        const html = $("new-note").value;
+        if (!html.trim()) return;
+        try {
+          render(await api("/api/note", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ html }),
+          }));
+        } catch (err) {
+          alert(err.message || String(err));
+        }
+      });
+      [...panel.querySelectorAll(".item[data-idx]")].forEach((el) => {
         const idx = Number(el.dataset.idx);
         el.addEventListener("click", (ev) => {
           if (ev.target.closest(".note-view")) return;
           const view = $("note-view-" + idx);
           const open = view.classList.toggle("open");
           if (!open) { view.innerHTML = ""; return; }
-          const note = sorted[idx];
-          if (note.locked) {
-            view.innerHTML = '<div class="locked">This note is in a safe and stays locked in the web viewer.</div>';
-          } else {
-            view.innerHTML = '<div class="note-html"></div>';
-            view.querySelector(".note-html").innerHTML = note.html || "";
+          fillNote(view, sorted[idx]);
+        });
+      });
+    }
+
+    function openNoteById(id) {
+      const notes = (current && current.notes) || [];
+      const sorted = [...notes].sort((a, b) => (b.pinned === true) - (a.pinned === true));
+      const idx = sorted.findIndex((note) => note.id === id);
+      if (idx < 0) return;
+      setTab("notes");
+      const view = $("note-view-" + idx);
+      if (!view) return;
+      if (!view.classList.contains("open")) {
+        view.classList.add("open");
+        fillNote(view, sorted[idx]);
+      }
+      view.scrollIntoView({ block: "nearest" });
+    }
+
+    function renderClipboard(items) {
+      const panel = $("panel-clipboard");
+      const rows = (items || []).map((it, i) => `
+        <div class="item" style="cursor:default" data-idx="${i}">
+          <div class="meta">${escapeHtml(it.created_utc || "")} · ${escapeHtml((it.id || "").slice(0, 8))}</div>
+          <div class="text"></div>
+          <textarea class="editor"></textarea>
+          <div class="row">
+            <button type="button" data-act="copy">Copy</button>
+            <button type="button" data-act="save">Save</button>
+            <button type="button" class="secondary" data-act="delete">Delete</button>
+          </div>
+        </div>`).join("");
+      panel.innerHTML = `<div class="item" style="cursor:default">
+          <div class="meta">new clip</div>
+          <textarea class="editor" id="new-clip" placeholder="Text to store in the clipboard history"></textarea>
+          <div class="row"><button type="button" id="save-new-clip">Save new clip</button></div>
+        </div>` + (rows || '<div class="empty">No clipboard items in the repository.</div>');
+      $("save-new-clip").addEventListener("click", async () => {
+        const text = $("new-clip").value;
+        if (!text) return;
+        try {
+          render(await api("/api/clipboard", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ text }),
+          }));
+        } catch (err) {
+          alert(err.message || String(err));
+        }
+      });
+      [...panel.querySelectorAll(".item[data-idx]")].forEach((el) => {
+        const item = items[Number(el.dataset.idx)];
+        el.querySelector(".text").textContent = item.text || "";
+        el.querySelector("textarea").value = item.text || "";
+        el.querySelector('[data-act="copy"]').addEventListener("click", async () => {
+          await api("/api/copy", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ text: el.querySelector("textarea").value || "" }),
+          });
+        });
+        el.querySelector('[data-act="save"]').addEventListener("click", async () => {
+          try {
+            render(await api("/api/clipboard", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ id: item.id, text: el.querySelector("textarea").value }),
+            }));
+          } catch (err) {
+            alert(err.message || String(err));
+          }
+        });
+        el.querySelector('[data-act="delete"]').addEventListener("click", async () => {
+          try {
+            render(await api("/api/clipboard", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ id: item.id, deleted: true }),
+            }));
+          } catch (err) {
+            alert(err.message || String(err));
           }
         });
       });
     }
 
-    function renderClipboard(items) {
-      const panel = $("panel-clipboard");
+    function renderBookmarks(items) {
+      const panel = $("panel-bookmarks");
       if (!items || !items.length) {
-        panel.innerHTML = '<div class="empty">No clipboard items in the repository.</div>';
+        panel.innerHTML = '<div class="empty">No bookmarks in the repository.</div>';
         return;
       }
-      panel.innerHTML = items.map((it, i) => `
-        <div class="item" data-idx="${i}">
-          <div class="meta">${it.created_utc || ""} · ${(it.id || "").slice(0, 8)}</div>
-          <div class="text"></div>
-        </div>`).join("");
-      [...panel.querySelectorAll(".item")].forEach((el, i) => {
-        el.querySelector(".text").textContent = items[i].text || "";
-        el.addEventListener("click", async () => {
-          await api("/api/copy", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ text: items[i].text || "" }),
-          });
-        });
-      });
+      panel.innerHTML = items.map((b) => {
+        const url = b.url || "";
+        const href = url.startsWith("https://") || url.startsWith("http://") ? url : "";
+        const link = href
+          ? `<a class="bookmark" href="${escapeHtml(href)}" target="_blank" rel="noopener">${escapeHtml(url)}</a>`
+          : escapeHtml(url || "no url");
+        return `<div class="item" style="cursor:default">
+          <div class="text">${escapeHtml(b.title || url || "(bookmark)")}</div>
+          <div class="meta">${link}</div>
+          ${b.quote ? `<div class="text">${escapeHtml(b.quote)}</div>` : ""}
+          ${b.note ? `<div class="meta">${escapeHtml(b.note)}</div>` : ""}
+        </div>`;
+      }).join("");
     }
 
     function renderContacts(items) {
@@ -539,6 +869,7 @@ INDEX_HTML = """<!DOCTYPE html>
       renderStatus(s);
       renderNotes(s.notes || []);
       renderClipboard(s.clipboard || []);
+      renderBookmarks(s.bookmarks || []);
       renderContacts(s.contacts || []);
       setTab(activeTab);
     }
@@ -615,11 +946,60 @@ INDEX_HTML = """<!DOCTYPE html>
 """
 
 
+UNAUTHORIZED_HTML = """<!DOCTYPE html>
+<html lang="en"><body style="font-family:sans-serif;background:#12160f;color:#e7efe3;padding:2rem">
+<h1>aNote web</h1>
+<p>This companion is listening beyond localhost and needs its session token.</p>
+<p>Open the <code>?token=…</code> URL printed when the server started.</p>
+</body></html>
+"""
+
+
 class Handler(BaseHTTPRequestHandler):
-    server_version = "anote-web/1.0"
+    server_version = "anote-web/1.1"
 
     def log_message(self, fmt: str, *args: Any) -> None:
-        print(f"[anote-web] {self.address_string()} - {fmt % args}")
+        text = fmt % args
+        redacted = []
+        rest = text
+        while "token=" in rest:
+            head, _, tail = rest.partition("token=")
+            redacted.append(head + "token=")
+            end = 0
+            while end < len(tail) and tail[end] not in "& \"'":
+                end += 1
+            redacted.append("***")
+            rest = tail[end:]
+        redacted.append(rest)
+        print(f"[anote-web] {self.address_string()} - {''.join(redacted)}")
+
+    def _route(self) -> tuple[str, dict[str, list[str]]]:
+        parsed = urlparse(self.path)
+        return parsed.path, parse_qs(parsed.query)
+
+    def _admit(self, path: str, query: dict[str, list[str]]) -> bool:
+        if not STATE.auth_required:
+            return True
+        query_token = (query.get("token") or [""])[0]
+        if path in ("/", "/index.html") and tokens_match(query_token, STATE.session_token):
+            self.send_response(302)
+            self.send_header("Location", "/")
+            self.send_header(
+                "Set-Cookie",
+                f"{SESSION_COOKIE}={STATE.session_token}; HttpOnly; SameSite=Strict; Path=/",
+            )
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            return False
+        header = self.headers.get("X-Anote-Token") or ""
+        cookie = cookie_value(self.headers.get("Cookie"), SESSION_COOKIE)
+        if tokens_match(header, STATE.session_token) or tokens_match(cookie, STATE.session_token):
+            return True
+        if path.startswith("/api/"):
+            self._json(401, {"error": "Session token required"})
+        else:
+            self._send(401, UNAUTHORIZED_HTML.encode("utf-8"), "text/html; charset=utf-8")
+        return False
 
     def _send(self, code: int, body: bytes, content_type: str) -> None:
         self.send_response(code)
@@ -635,6 +1015,10 @@ class Handler(BaseHTTPRequestHandler):
 
     def _read_json(self) -> dict[str, Any]:
         length = int(self.headers.get("Content-Length") or "0")
+        if length > 2_000_000:
+            if length:
+                self.rfile.read(length)
+            return {"_too_large": True}
         raw = self.rfile.read(length) if length else b"{}"
         try:
             obj = json.loads(raw.decode("utf-8"))
@@ -643,10 +1027,8 @@ class Handler(BaseHTTPRequestHandler):
         return obj if isinstance(obj, dict) else {}
 
     def do_GET(self) -> None:  # noqa: N802
-        if self.path in ("/", "/index.html"):
-            self._send(200, INDEX_HTML.encode("utf-8"), "text/html; charset=utf-8")
-            return
-        if self.path in ("/favicon.svg", "/favicon.ico"):
+        path, query = self._route()
+        if path in ("/favicon.svg", "/favicon.ico"):
             # Square split into two horizontal bands: green (top) and yellow (bottom).
             svg = (
                 '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">'
@@ -656,13 +1038,37 @@ class Handler(BaseHTTPRequestHandler):
             )
             self._send(200, svg.encode("utf-8"), "image/svg+xml")
             return
-        if self.path == "/api/status":
+        if not self._admit(path, query):
+            return
+        if path in ("/", "/index.html"):
+            token_js = json.dumps(STATE.session_token if STATE.auth_required else "")
+            page = INDEX_HTML.replace("%%ANOTE_TOKEN_JS%%", token_js)
+            self._send(200, page.encode("utf-8"), "text/html; charset=utf-8")
+            return
+        if path == "/api/status":
             self._json(200, STATE.snapshot())
             return
         self._json(404, {"error": "not found"})
 
     def do_POST(self) -> None:  # noqa: N802
-        if self.path == "/api/connect":
+        path, query = self._route()
+        if not self._admit(path, query):
+            return
+        try:
+            length = int(self.headers.get("Content-Length") or "0")
+        except ValueError:
+            length = 0
+        if length > 2_000_000:
+            self.rfile.read(length)
+            self._json(413, {"error": "Request is too large"})
+            return
+        if path == "/api/note":
+            self._save_edit("notes")
+            return
+        if path == "/api/clipboard":
+            self._save_edit("clipboard")
+            return
+        if path == "/api/connect":
             body = self._read_json()
             webdav_url = (body.get("webdav_url") or "").strip() or STATE.webdav_url
             remote_file = (body.get("remote_file") or "").strip() or STATE.remote_file or DEFAULT_REMOTE_FILE
@@ -711,7 +1117,7 @@ class Handler(BaseHTTPRequestHandler):
             self._json(200, STATE.snapshot())
             return
 
-        if self.path == "/api/refresh":
+        if path == "/api/refresh":
             err = refresh_now()
             if err:
                 self._json(400, {"error": err, **STATE.snapshot()})
@@ -719,7 +1125,7 @@ class Handler(BaseHTTPRequestHandler):
             self._json(200, STATE.snapshot())
             return
 
-        if self.path == "/api/disconnect":
+        if path == "/api/disconnect":
             with STATE.lock:
                 STATE.connected = False
                 STATE.password = ""
@@ -727,13 +1133,16 @@ class Handler(BaseHTTPRequestHandler):
                 STATE.notes = []
                 STATE.clipboard = []
                 STATE.contacts = []
+                STATE.bookmarks = []
+                STATE.cipher = b""
+                STATE.etag = None
                 STATE.last_error = None
                 STATE.repository_id = None
                 STATE.revision = None
             self._json(200, STATE.snapshot())
             return
 
-        if self.path == "/api/copy":
+        if path == "/api/copy":
             body = self._read_json()
             text = body.get("text") if isinstance(body.get("text"), str) else ""
             err = copy_to_linux_clipboard(text)
@@ -745,10 +1154,47 @@ class Handler(BaseHTTPRequestHandler):
 
         self._json(404, {"error": "not found"})
 
+    def _save_edit(self, kind: str) -> None:
+        body = self._read_json()
+        if body.get("_too_large"):
+            self._json(413, {"error": "Request is too large"})
+            return
+        if kind == "notes":
+            html = body.get("html") if isinstance(body.get("html"), str) else ""
+            item: dict[str, Any] = {"html": html}
+            if isinstance(body.get("id"), str) and body.get("id"):
+                item["id"] = body["id"]
+            edit: dict[str, Any] = {"notes": [item]}
+        else:
+            item = {}
+            if isinstance(body.get("id"), str) and body.get("id"):
+                item["id"] = body["id"]
+            if body.get("deleted") is True:
+                item["deleted"] = True
+            elif isinstance(body.get("text"), str):
+                item["text"] = body["text"]
+            edit = {"clipboard": [item]}
+        err = save_edit(edit)
+        if err:
+            code = 409 if "another device" in err or "deleted on another" in err else 400
+            self._json(code, {"error": err, **STATE.snapshot()})
+            return
+        self._json(200, STATE.snapshot())
+
 
 def main() -> None:
     host = os.environ.get("ANOTE_WEB_HOST", DEFAULT_HOST)
     port = int(os.environ.get("ANOTE_WEB_PORT", str(DEFAULT_PORT)))
+    env_token = (os.environ.get("ANOTE_WEB_TOKEN") or "").strip()
+    if host_requires_token(host) or env_token:
+        token = env_token or STATE.session_token or secrets.token_urlsafe(32)
+        STATE.session_token = token
+        STATE.auth_required = True
+        try:
+            save_local_config(STATE)
+        except Exception as exc:  # noqa: BLE001
+            print(f"[anote-web] could not store the session token: {exc}")
+        print(f"session token required — open http://{host}:{port}/?token={token}")
     build_err = ensure_decrypt_built()
     if build_err:
         print(f"[anote-web] warning: {build_err}")

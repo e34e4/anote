@@ -2,6 +2,27 @@
 
 Collected from [GitHub Releases](https://github.com/e34e4/anote/releases).
 
+## Version 1.3.144 (v1.3.144)
+
+Date: 2026-12-18
+
+• Agenda: today's calendar events, due notes, and contact follow-ups, with a home-screen widget and an optional daily notification.
+• Backup: password-encrypted manual backups that include the vault, settings, and attachments, plus restore/merge and a schedule. Local note snapshots are removed when a note moves into a safe or is deleted from the recycle bin.
+• Unlock and capture: fingerprint or face unlock for the safe and password vault, TOTP setup from a QR code, automation rules for SMS, missed calls, clipboard text, calendar events, and follow-ups, and an SMS popup to copy a code, mark the conversation read, or send a short reply.
+• Notes: save the current note as a custom template. A new daily note carries forward unchecked tasks. The desktop web companion can edit notes and clipboard items and binds to localhost unless a session token is set.
+
+---
+
+## Version 1.3.143 (v1.3.143)
+
+Date: 2026-12-17
+
+• Notes: backlinks, find and replace, templates (daily journal, checklist, meeting, project brief), and local version history to undo accidental edits.
+• Search: command palette (prefix >) to jump to a tab or run an action. Search also covers contacts, calendar, SMS, call history, and AI chats.
+• Settings: hide unused main tabs (Notes stays visible). Sync status includes the LAN bridge. Sync all runs notes, bookmarks, clipboard, the password vault, and Abro tabs.
+
+---
+
 ## Version 1.3.142 (v1.3.142)
 
 Date: 2026-12-17

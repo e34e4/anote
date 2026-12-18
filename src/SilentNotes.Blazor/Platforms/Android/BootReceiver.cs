@@ -36,6 +36,14 @@ namespace SilentNotes
             catch (Exception)
             {
             }
+
+            try
+            {
+                AgendaAlarmScheduler.Reschedule(context);
+            }
+            catch (Exception)
+            {
+            }
         }
     }
 }

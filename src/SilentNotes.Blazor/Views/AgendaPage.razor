@@ -1,0 +1,122 @@
+@attribute [Route(RouteNames.Agenda)]
+@inherits PageBase
+
+@using MudBlazor
+@using SilentNotes.Models
+@using SilentNotes.Services
+
+@inject ILanguageService LanguageService
+@inject ISvgIconService IconService
+@inject INavigationService Navigation
+@inject IAgendaService AgendaService
+@inject IMessengerService MessengerService
+
+<MudAppBar Class="flex-none" Fixed="true" Dense="true" WrapContent="false">
+	<MudIconButton OnClick="@(() => Navigation.NavigateTo(BackRoute))" Icon="@IconService[IconNames.ArrowLeft]" Color="Color.Inherit" title="@LanguageService["back"]" Edge="Edge.Start" />
+	<MudText Typo="Typo.h6" Class="ml-2">@LanguageService["agenda_title"]</MudText>
+	<MudSpacer />
+	<MudIconButton OnClick="@ReloadAsync" Icon="@Icons.Material.Filled.Refresh" Color="Color.Inherit" title="@LanguageService["sync_status_refresh"]" />
+</MudAppBar>
+
+<MudMainContent>
+	<div class="px-3 py-2">
+		<MudText Typo="Typo.caption" Class="mud-text-secondary mb-3">@LanguageService["agenda_desc"]</MudText>
+		@if (_items == null)
+		{
+			<MudText Typo="Typo.body2">@LanguageService["agenda_loading"]</MudText>
+		}
+		else if (_items.Count == 0)
+		{
+			<MudText Typo="Typo.body2" Class="mud-text-secondary">@LanguageService["agenda_empty"]</MudText>
+		}
+		else
+		{
+			<MudStack Spacing="1">
+				@foreach (AgendaItem item in _items)
+				{
+					<MudPaper Class="pa-3" Elevation="0" Outlined="true" @onclick="@(() => OpenAsync(item))" Style="cursor: pointer;">
+						<MudStack Row="true" Justify="Justify.SpaceBetween" AlignItems="AlignItems.Start">
+							<div>
+								<MudText Typo="Typo.body2"><strong>@item.Title</strong></MudText>
+								@if (!string.IsNullOrWhiteSpace(item.Detail))
+								{
+									<MudText Typo="Typo.caption" Class="mud-text-secondary">@item.Detail</MudText>
+								}
+							</div>
+							<MudText Typo="Typo.caption" Color="@(item.IsOverdue ? Color.Error : Color.Default)">@Label(item)</MudText>
+						</MudStack>
+					</MudPaper>
+				}
+			</MudStack>
+		}
+	</div>
+</MudMainContent>
+
+@code {
+	private IReadOnlyList<AgendaItem> _items;
+
+	protected override async Task OnInitializedAsync()
+	{
+		await ReloadAsync();
+	}
+
+	private async Task ReloadAsync()
+	{
+		try
+		{
+			_items = await AgendaService.GetTodayAsync(includeOpenSafeNotes: true);
+		}
+		catch (Exception)
+		{
+			_items = Array.Empty<AgendaItem>();
+		}
+	}
+
+	private string Label(AgendaItem item)
+	{
+		if (item.Kind == AgendaItemKind.Calendar)
+		{
+			if (item.AllDay || !item.StartUtc.HasValue)
+				return LanguageService["agenda_all_day"];
+			DateTime local = item.StartUtc.Value.Kind == DateTimeKind.Utc
+				? item.StartUtc.Value.ToLocalTime()
+				: item.StartUtc.Value;
+			return local.ToString("t");
+		}
+
+		if (item.Kind == AgendaItemKind.Note)
+			return item.IsOverdue ? LanguageService["agenda_overdue"] : LanguageService["agenda_due"];
+		return item.IsOverdue ? LanguageService["agenda_overdue"] : LanguageService["agenda_follow_up"];
+	}
+
+	private void OpenAsync(AgendaItem item)
+	{
+		if (item == null)
+			return;
+
+		if (item.Kind == AgendaItemKind.Note && item.NoteId.HasValue)
+		{
+			Navigation.NavigateTo(RouteNames.Combine(item.NoteType.GetRouteName(), item.NoteId.Value));
+			return;
+		}
+
+		if (item.Kind == AgendaItemKind.Calendar)
+		{
+			CalendarIntentRequest.Pending = new CalendarIntentRequest
+			{
+				Action = CalendarIntentAction.OpenEvent,
+				EventId = item.EventId,
+				Date = DateTime.Today,
+			};
+			MessengerService?.Send(new CalendarIntentMessage());
+			TabIntentRequest.Pending = new TabIntentRequest { TabIndex = 5 };
+			MessengerService?.Send(new TabIntentMessage());
+			Navigation.NavigateTo(RouteNames.NoteRepository);
+			return;
+		}
+
+		TabIntentRequest.Pending = new TabIntentRequest { TabIndex = 3 };
+		MessengerService?.Send(new TabIntentMessage());
+		Navigation.NavigateTo(RouteNames.NoteRepository);
+	}
+}

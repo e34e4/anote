@@ -12,7 +12,8 @@ using SilentNotes.Models;
 namespace SilentNotes.Workers
 {
     /// <summary>
-    /// Describes a built-in note template that can create or populate a note.
+    /// Describes a note template that can create or populate a note.
+    /// Built-in templates use localization keys. Custom templates use <see cref="Name"/> and <see cref="HtmlPattern"/>.
     /// </summary>
     public sealed class NoteTemplateDefinition
     {
@@ -22,8 +23,14 @@ namespace SilentNotes.Workers
         /// <summary>Gets or sets the localization key for the template title.</summary>
         public string NameKey { get; set; }
 
+        /// <summary>Gets or sets the display name of a custom template.</summary>
+        public string Name { get; set; }
+
         /// <summary>Gets or sets the localization key for the short template description.</summary>
         public string DescriptionKey { get; set; }
+
+        /// <summary>Gets or sets the description of a custom template.</summary>
+        public string Description { get; set; }
 
         /// <summary>Gets or sets the note type created by this template.</summary>
         public NoteType NoteType { get; set; }
@@ -33,10 +40,64 @@ namespace SilentNotes.Workers
 
         /// <summary>Gets or sets the HTML builder invoked with the current local timestamp.</summary>
         public Func<DateTime, string> BuildHtml { get; set; }
+
+        /// <summary>Gets or sets a value indicating whether this template was defined by the user.</summary>
+        public bool IsCustom { get; set; }
+
+        /// <summary>Gets or sets the stored HTML pattern of a custom template.</summary>
+        public string HtmlPattern { get; set; }
+
+        /// <summary>Resolves the title, using <paramref name="localize"/> for built-in templates.</summary>
+        public string ResolveName(Func<string, string> localize)
+        {
+            if (!string.IsNullOrEmpty(NameKey))
+            {
+                if (localize == null)
+                    return NameKey;
+                return localize(NameKey) ?? NameKey;
+            }
+
+            return string.IsNullOrWhiteSpace(Name) ? (Id ?? string.Empty) : Name;
+        }
+
+        /// <summary>Resolves the description, using <paramref name="localize"/> for built-in templates.</summary>
+        public string ResolveDescription(Func<string, string> localize)
+        {
+            if (!string.IsNullOrEmpty(DescriptionKey))
+            {
+                if (localize == null)
+                    return DescriptionKey;
+                return localize(DescriptionKey) ?? string.Empty;
+            }
+
+            return Description ?? string.Empty;
+        }
+    }
+
+    /// <summary>Result of saving a user-defined note template.</summary>
+    public enum NoteTemplateSaveStatus
+    {
+        /// <summary>The template was stored in the list.</summary>
+        Saved,
+
+        /// <summary>The name is empty.</summary>
+        NameMissing,
+
+        /// <summary>The HTML pattern is empty.</summary>
+        ContentMissing,
+
+        /// <summary>The HTML pattern is longer than <see cref="NoteTemplateCatalog.MaxHtmlLength"/>.</summary>
+        ContentTooLong,
+
+        /// <summary>The custom template list is already full.</summary>
+        TooManyTemplates,
+
+        /// <summary>The template was rejected.</summary>
+        Rejected,
     }
 
     /// <summary>
-    /// Provides built-in note templates for daily journals, checklists, meeting notes, and project briefs.
+    /// Provides the built-in note templates and merges user-defined templates stored in settings.
     /// </summary>
     public static class NoteTemplateCatalog
     {
@@ -44,6 +105,12 @@ namespace SilentNotes.Workers
         public const string ChecklistId = "checklist";
         public const string MeetingNotesId = "meeting_notes";
         public const string ProjectBriefId = "project_brief";
+        public const string CustomIdPrefix = "custom_";
+        public const int MaxCustomTemplates = 40;
+        public const int MaxNameLength = 80;
+        public const int MaxDescriptionLength = 200;
+        public const int MaxTagLength = 40;
+        public const int MaxHtmlLength = 65536;
 
         private static readonly IReadOnlyList<NoteTemplateDefinition> Templates = new[]
         {
@@ -110,28 +177,68 @@ namespace SilentNotes.Workers
             },
         };
 
-        /// <summary>Returns all built-in templates.</summary>
-        public static IReadOnlyList<NoteTemplateDefinition> GetAll() => Templates;
+        /// <summary>Returns the built-in templates, then any valid custom templates.</summary>
+        public static IReadOnlyList<NoteTemplateDefinition> GetAll(IEnumerable<CustomNoteTemplateModel> customTemplates = null)
+        {
+            if (customTemplates == null)
+                return Templates;
 
-        /// <summary>Finds a built-in template by its id, or null if not found.</summary>
-        public static NoteTemplateDefinition GetById(string id)
+            var list = new List<NoteTemplateDefinition>(Templates);
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (NoteTemplateDefinition builtIn in Templates)
+                seen.Add(builtIn.Id);
+
+            foreach (CustomNoteTemplateModel model in customTemplates)
+            {
+                if (!TryReadCustom(model, out NoteTemplateDefinition definition))
+                    continue;
+                if (!seen.Add(definition.Id))
+                    continue;
+                list.Add(definition);
+            }
+
+            return list;
+        }
+
+        /// <summary>Finds a built-in or custom template by its id, or null if not found.</summary>
+        public static NoteTemplateDefinition GetById(string id, IEnumerable<CustomNoteTemplateModel> customTemplates = null)
         {
             if (string.IsNullOrWhiteSpace(id))
                 return null;
-            return Templates.FirstOrDefault(t => string.Equals(t.Id, id, StringComparison.OrdinalIgnoreCase));
+
+            NoteTemplateDefinition builtIn = Templates.FirstOrDefault(t => string.Equals(t.Id, id, StringComparison.OrdinalIgnoreCase));
+            if (builtIn != null)
+                return builtIn;
+
+            if (customTemplates == null)
+                return null;
+
+            foreach (CustomNoteTemplateModel model in customTemplates)
+            {
+                if (model == null || !string.Equals(model.Id, id, StringComparison.OrdinalIgnoreCase))
+                    continue;
+                if (TryReadCustom(model, out NoteTemplateDefinition definition))
+                    return definition;
+            }
+
+            return null;
         }
 
         /// <summary>
         /// Applies a template to a newly created <see cref="NoteModel"/>, setting its type,
-        /// HTML content, and default tag.
+        /// HTML content, and default tag. Custom templates are read from <paramref name="customTemplates"/>.
         /// </summary>
-        public static bool ApplyToNewNote(NoteModel note, string templateId, DateTime localNow)
+        public static bool ApplyToNewNote(
+            NoteModel note,
+            string templateId,
+            DateTime localNow,
+            IEnumerable<CustomNoteTemplateModel> customTemplates = null)
         {
             if (note == null)
                 return false;
 
-            NoteTemplateDefinition template = GetById(templateId);
-            if (template == null)
+            NoteTemplateDefinition template = GetById(templateId, customTemplates);
+            if (template?.BuildHtml == null)
                 return false;
 
             note.NoteType = template.NoteType;
@@ -144,6 +251,158 @@ namespace SilentNotes.Workers
             }
             note.RefreshModifiedAt();
             return true;
+        }
+
+        /// <summary>
+        /// Replaces <c>{date}</c>, <c>{datetime}</c>, and <c>{day}</c> in a template pattern.
+        /// </summary>
+        public static string ExpandPlaceholders(string pattern, DateTime localNow)
+        {
+            if (string.IsNullOrEmpty(pattern))
+                return string.Empty;
+
+            string date = localNow.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+            string dateTime = localNow.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
+            string day = localNow.ToString("dddd", CultureInfo.InvariantCulture);
+            return pattern
+                .Replace("{datetime}", dateTime, StringComparison.Ordinal)
+                .Replace("{date}", date, StringComparison.Ordinal)
+                .Replace("{day}", day, StringComparison.Ordinal);
+        }
+
+        /// <summary>
+        /// Adds or updates a custom template in <paramref name="templates"/>.
+        /// The caller persists the settings after a <see cref="NoteTemplateSaveStatus.Saved"/> result.
+        /// </summary>
+        public static NoteTemplateSaveStatus TryUpsert(IList<CustomNoteTemplateModel> templates, CustomNoteTemplateModel draft)
+        {
+            if (templates == null || draft == null)
+                return NoteTemplateSaveStatus.Rejected;
+
+            string name = (draft.Name ?? string.Empty).Trim();
+            if (name.Length > MaxNameLength)
+                name = name.Substring(0, MaxNameLength).Trim();
+            if (name.Length == 0)
+                return NoteTemplateSaveStatus.NameMissing;
+
+            string description = (draft.Description ?? string.Empty).Trim();
+            if (description.Length > MaxDescriptionLength)
+                description = description.Substring(0, MaxDescriptionLength).Trim();
+            if (description.Length == 0)
+                description = null;
+
+            string tag = NormalizeTag(draft.DefaultTag);
+            string html = (draft.HtmlPattern ?? string.Empty).Trim();
+            if (html.Length == 0)
+                return NoteTemplateSaveStatus.ContentMissing;
+            if (html.Length > MaxHtmlLength)
+                return NoteTemplateSaveStatus.ContentTooLong;
+
+            NoteType noteType = draft.NoteType == NoteType.Checklist ? NoteType.Checklist : NoteType.Text;
+            string id = (draft.Id ?? string.Empty).Trim();
+            int existing = string.IsNullOrEmpty(id) ? -1 : FindIndex(templates, id);
+            if (existing < 0)
+            {
+                if (templates.Count >= MaxCustomTemplates)
+                    return NoteTemplateSaveStatus.TooManyTemplates;
+                if (string.IsNullOrEmpty(id))
+                    id = CustomIdPrefix + Guid.NewGuid().ToString("N");
+                else if (!IsCustomId(id))
+                    return NoteTemplateSaveStatus.Rejected;
+
+                templates.Add(new CustomNoteTemplateModel
+                {
+                    Id = id,
+                    Name = name,
+                    Description = description,
+                    NoteType = noteType,
+                    DefaultTag = tag,
+                    HtmlPattern = html,
+                });
+                draft.Id = id;
+                return NoteTemplateSaveStatus.Saved;
+            }
+
+            CustomNoteTemplateModel current = templates[existing];
+            current.Name = name;
+            current.Description = description;
+            current.NoteType = noteType;
+            current.DefaultTag = tag;
+            current.HtmlPattern = html;
+            draft.Id = current.Id;
+            return NoteTemplateSaveStatus.Saved;
+        }
+
+        /// <summary>Removes a custom template. Built-in ids are left unchanged.</summary>
+        public static bool TryRemove(IList<CustomNoteTemplateModel> templates, string id)
+        {
+            if (templates == null || !IsCustomId(id))
+                return false;
+
+            int index = FindIndex(templates, id);
+            if (index < 0)
+                return false;
+
+            templates.RemoveAt(index);
+            return true;
+        }
+
+        /// <summary>Gets a value indicating whether <paramref name="id"/> belongs to a custom template.</summary>
+        public static bool IsCustomId(string id)
+        {
+            return !string.IsNullOrWhiteSpace(id)
+                && id.StartsWith(CustomIdPrefix, StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static bool TryReadCustom(CustomNoteTemplateModel model, out NoteTemplateDefinition definition)
+        {
+            definition = null;
+            if (model == null || !IsCustomId(model.Id))
+                return false;
+            if (string.IsNullOrWhiteSpace(model.Name) || string.IsNullOrWhiteSpace(model.HtmlPattern))
+                return false;
+            if (Templates.Any(t => string.Equals(t.Id, model.Id, StringComparison.OrdinalIgnoreCase)))
+                return false;
+
+            string pattern = model.HtmlPattern;
+            definition = new NoteTemplateDefinition
+            {
+                Id = model.Id,
+                Name = model.Name.Trim(),
+                Description = model.Description,
+                NoteType = model.NoteType == NoteType.Checklist ? NoteType.Checklist : NoteType.Text,
+                DefaultTag = model.DefaultTag,
+                IsCustom = true,
+                HtmlPattern = pattern,
+                BuildHtml = now => ExpandPlaceholders(pattern, now),
+            };
+            return true;
+        }
+
+        private static string NormalizeTag(string tag)
+        {
+            if (string.IsNullOrWhiteSpace(tag))
+                return null;
+
+            tag = tag.Trim().Replace(",", string.Empty, StringComparison.Ordinal)
+                .Replace("\r", string.Empty, StringComparison.Ordinal)
+                .Replace("\n", string.Empty, StringComparison.Ordinal)
+                .Trim();
+            if (tag.Length > MaxTagLength)
+                tag = tag.Substring(0, MaxTagLength).Trim();
+            return tag.Length == 0 ? null : tag;
+        }
+
+        private static int FindIndex(IList<CustomNoteTemplateModel> templates, string id)
+        {
+            for (int i = 0; i < templates.Count; i++)
+            {
+                CustomNoteTemplateModel item = templates[i];
+                if (item != null && string.Equals(item.Id, id, StringComparison.OrdinalIgnoreCase))
+                    return i;
+            }
+
+            return -1;
         }
     }
 }

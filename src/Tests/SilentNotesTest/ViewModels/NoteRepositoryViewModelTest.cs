@@ -161,6 +161,55 @@ namespace AnoteTest.ViewModels
         }
 
         [TestMethod]
+        public void AddNoteToSafe_ClearsLocalSnapshots()
+        {
+            NoteRepositoryModel model = CreateTestRepository();
+            Guid noteId = new Guid("22222222-2222-2222-2222-222222222222");
+            byte[] key = CommonMocksAndStubs.CryptoRandomService().GetRandomBytes(32);
+            model.Safes.Add(new SafeModel());
+            var keyService = CommonMocksAndStubs.SafeKeyService()
+                .AddKey(model.Safes[0].Id, key);
+
+            var snapshots = new Mock<INoteSnapshotService>();
+            Ioc.Instance.ClearInjected();
+            Ioc.Instance.AddInjected(snapshots.Object);
+            try
+            {
+                NoteRepositoryViewModel viewModel = CreateMockedNoteRepositoryViewModel(model, keyService);
+                viewModel.AddNoteToSafe(noteId);
+                snapshots.Verify(s => s.ClearSnapshots(noteId), Times.Once);
+            }
+            finally
+            {
+                Ioc.Instance.ClearInjected();
+            }
+        }
+
+        [TestMethod]
+        public void Model_NoteAlreadyInSafe_ClearsLocalSnapshots()
+        {
+            NoteRepositoryModel model = CreateTestRepository();
+            Guid safeNoteId = new Guid("22222222-2222-2222-2222-222222222222");
+            Guid openNoteId = new Guid("11111111-1111-1111-1111-111111111111");
+            model.Safes.Add(new SafeModel());
+            model.Notes.FindById(safeNoteId).SafeId = model.Safes[0].Id;
+
+            var snapshots = new Mock<INoteSnapshotService>();
+            Ioc.Instance.ClearInjected();
+            Ioc.Instance.AddInjected(snapshots.Object);
+            try
+            {
+                CreateMockedNoteRepositoryViewModel(model);
+                snapshots.Verify(s => s.ClearSnapshots(safeNoteId), Times.Once);
+                snapshots.Verify(s => s.ClearSnapshots(openNoteId), Times.Never);
+            }
+            finally
+            {
+                Ioc.Instance.ClearInjected();
+            }
+        }
+
+        [TestMethod]
         public void RemoveNoteFromSafe_MarksRepositoryAsModified()
         {
             NoteRepositoryModel model = CreateTestRepository();

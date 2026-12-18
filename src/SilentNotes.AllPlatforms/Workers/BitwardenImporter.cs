@@ -5,14 +5,17 @@
 
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
+using System.Text;
 using System.Text.Json;
 using SilentNotes.Models;
 
 namespace SilentNotes.Workers
 {
     /// <summary>
-    /// Imports login items from an unencrypted Bitwarden JSON or CSV export.
+    /// Imports login items from an unencrypted Bitwarden JSON or CSV export, and writes a
+    /// Bitwarden JSON export that the same importer can read back.
     /// </summary>
     public static class BitwardenImporter
     {
@@ -256,6 +259,90 @@ namespace SilentNotes.Workers
             }
             result.Add(current.ToString());
             return result;
+        }
+
+        /// <summary>
+        /// Writes an unencrypted Bitwarden JSON export (encrypted: false) for the given logins.
+        /// Non-default TOTP period or digits are stored as an otpauth URI so they survive a re-import.
+        /// </summary>
+        public static string ExportJson(IEnumerable<PasswordEntryModel> entries)
+        {
+            using (var stream = new MemoryStream())
+            {
+                using (var writer = new Utf8JsonWriter(stream, new JsonWriterOptions { Indented = true }))
+                {
+                    writer.WriteStartObject();
+                    writer.WriteBoolean("encrypted", false);
+                    writer.WriteStartArray("folders");
+                    writer.WriteEndArray();
+                    writer.WriteStartArray("items");
+                    if (entries != null)
+                    {
+                        foreach (PasswordEntryModel entry in entries)
+                        {
+                            if (entry == null)
+                                continue;
+                            WriteItem(writer, entry);
+                        }
+                    }
+                    writer.WriteEndArray();
+                    writer.WriteEndObject();
+                }
+                return Encoding.UTF8.GetString(stream.ToArray());
+            }
+        }
+
+        private static void WriteItem(Utf8JsonWriter writer, PasswordEntryModel entry)
+        {
+            writer.WriteStartObject();
+            writer.WriteString("id", entry.Id.ToString());
+            writer.WriteNull("organizationId");
+            writer.WriteNull("folderId");
+            writer.WriteNumber("type", 1);
+            writer.WriteNumber("reprompt", 0);
+            writer.WriteString("name", entry.Name ?? string.Empty);
+            if (string.IsNullOrEmpty(entry.Notes))
+                writer.WriteNull("notes");
+            else
+                writer.WriteString("notes", entry.Notes);
+            writer.WriteBoolean("favorite", false);
+            writer.WriteStartObject("login");
+            writer.WriteString("username", entry.Username ?? string.Empty);
+            writer.WriteString("password", entry.Password ?? string.Empty);
+            string totp = ExportTotp(entry);
+            if (string.IsNullOrEmpty(totp))
+                writer.WriteNull("totp");
+            else
+                writer.WriteString("totp", totp);
+            writer.WriteStartArray("uris");
+            foreach (string uri in entry.Uris)
+            {
+                if (string.IsNullOrWhiteSpace(uri))
+                    continue;
+                writer.WriteStartObject();
+                writer.WriteNull("match");
+                writer.WriteString("uri", uri);
+                writer.WriteEndObject();
+            }
+            writer.WriteEndArray();
+            writer.WriteEndObject();
+            writer.WriteNull("collectionIds");
+            writer.WriteEndObject();
+        }
+
+        private static string ExportTotp(PasswordEntryModel entry)
+        {
+            if (string.IsNullOrWhiteSpace(entry.TotpSecret))
+                return null;
+            if (entry.TotpSecret.TrimStart().StartsWith("otpauth://", StringComparison.OrdinalIgnoreCase))
+                return entry.TotpSecret.Trim();
+            if (!TotpService.TryParseOtpAuth(entry.TotpSecret, out OtpAuthParseResult parsed))
+                return entry.TotpSecret.Trim();
+            if (entry.TotpPeriod > 0)
+                parsed.Period = entry.TotpPeriod;
+            if (entry.TotpDigits > 0)
+                parsed.Digits = entry.TotpDigits;
+            return TotpService.ToStoredSecret(parsed);
         }
 
         /// <summary>

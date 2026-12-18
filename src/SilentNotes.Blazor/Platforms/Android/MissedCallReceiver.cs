@@ -63,6 +63,7 @@ namespace SilentNotes
                     displayName = cachedName;
 
                 ShowMissedCallNotification(context, count, callLogId, number, displayName);
+                RunMissedCallAutomation(number, displayName);
             }
             catch (Exception)
             {
@@ -218,6 +219,27 @@ namespace SilentNotes
                         return;
                     }
                 }
+            }
+            catch (Exception)
+            {
+            }
+        }
+
+        private static void RunMissedCallAutomation(string number, string displayName)
+        {
+            try
+            {
+                IAutomationRulesEngine engine = Ioc.Instance.GetService<IAutomationRulesEngine>();
+                string who = string.IsNullOrWhiteSpace(displayName) ? number : displayName;
+                engine?.Evaluate(
+                    AutomationTriggerTypes.MissedCall,
+                    new AutomationRuleContext
+                    {
+                        SmsPhone = number,
+                        CallerName = displayName,
+                        Source = who,
+                        AppendText = string.IsNullOrWhiteSpace(number) ? (who ?? "Missed call") : (who + "\n" + number),
+                    });
             }
             catch (Exception)
             {

@@ -1,0 +1,4 @@
+• Agenda: today's calendar events, due notes, and contact follow-ups, with a home-screen widget and an optional daily notification.
+• Backup: password-encrypted manual backups that include the vault, settings, and attachments, plus restore/merge and a schedule. Local note snapshots are removed when a note moves into a safe or is deleted from the recycle bin.
+• Unlock and capture: fingerprint or face unlock for the safe and password vault, TOTP setup from a QR code, automation rules for SMS, missed calls, clipboard text, calendar events, and follow-ups, and an SMS popup to copy a code, mark the conversation read, or send a short reply.
+• Notes: save the current note as a custom template. A new daily note carries forward unchecked tasks.

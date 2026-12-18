@@ -203,6 +203,27 @@ namespace SilentNotes.Services
         }
 
         /// <inheritdoc/>
+        public bool TryReplaceRepositoryFile(byte[] content)
+        {
+            if (content == null || content.Length == 0)
+                return false;
+
+            try
+            {
+                string xmlFilePath = Path.Combine(GetLocation(), NoteRepositoryModel.RepositoryFileName);
+                new AtomicFileWriter { MinValidFileSize = 22 }.Write(
+                    xmlFilePath,
+                    stream => stream.Write(content, 0, content.Length));
+                _cachedRepository = null;
+                return true;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
+        /// <inheritdoc/>
         public bool TryLoadRepositoryFromFile(byte[] fileContent, out NoteRepositoryModel repositoryModel)
         {
             try

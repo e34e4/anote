@@ -1,0 +1,63 @@
+@using MudBlazor
+@using SilentNotes.Services
+
+@inject ILanguageService LanguageService
+
+<MudOverlay Visible="Open" VisibleChanged="OpenChanged" AutoClose="true">
+	<MudCard Style="width: 310px; max-width: 92vw;">
+		<MudCardContent Class="pa-3">
+			<MudText Typo="Typo.subtitle2" Class="mb-2">@LanguageService["note_text_color"]</MudText>
+			<MudStack Row="true" Spacing="1" Class="mb-3">
+				<MudButton Variant="@(!HighlightMode ? Variant.Filled : Variant.Outlined)" Color="Color.Primary" Size="Size.Small" FullWidth="true"
+					OnClick="@(() => HighlightModeChanged.InvokeAsync(false))">@LanguageService["note_text_color_fg"]</MudButton>
+				<MudButton Variant="@(HighlightMode ? Variant.Filled : Variant.Outlined)" Color="Color.Primary" Size="Size.Small" FullWidth="true"
+					OnClick="@(() => HighlightModeChanged.InvokeAsync(true))">@LanguageService["note_text_color_bg"]</MudButton>
+			</MudStack>
+			<div style="display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px;">
+				@foreach (string swatch in (HighlightMode ? HighlightColors : TextColors) ?? Array.Empty<string>())
+				{
+					<button type="button"
+						style="height: 36px; border-radius: 8px; border: 2px solid #555555; background-color: @swatch; cursor: pointer;"
+						title="@swatch"
+						@onclick="@(() => OnApply.InvokeAsync(swatch))">
+					</button>
+				}
+			</div>
+		</MudCardContent>
+		<MudCardActions Class="justify-space-between">
+			<MudButton OnClick="@(() => OnClear.InvokeAsync())" Color="Color.Secondary" Variant="Variant.Text">@LanguageService["note_text_color_reset"]</MudButton>
+			<MudButton OnClick="CloseAsync" Color="Color.Primary" Variant="Variant.Text">@LanguageService["close"]</MudButton>
+		</MudCardActions>
+	</MudCard>
+</MudOverlay>
+
+@code {
+	[Parameter]
+	public bool Open { get; set; }
+
+	[Parameter]
+	public EventCallback<bool> OpenChanged { get; set; }
+
+	[Parameter]
+	public bool HighlightMode { get; set; }
+
+	[Parameter]
+	public EventCallback<bool> HighlightModeChanged { get; set; }
+
+	[Parameter]
+	public IEnumerable<string> TextColors { get; set; }
+
+	[Parameter]
+	public IEnumerable<string> HighlightColors { get; set; }
+
+	[Parameter]
+	public EventCallback<string> OnApply { get; set; }
+
+	[Parameter]
+	public EventCallback OnClear { get; set; }
+
+	private Task CloseAsync()
+	{
+		return OpenChanged.InvokeAsync(false);
+	}
+}

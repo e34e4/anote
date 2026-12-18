@@ -42,6 +42,22 @@ namespace SilentNotes.Models
         [XmlElement("match_keyword")]
         public string MatchKeyword { get; set; }
 
+        /// <summary>
+        /// Gets or sets a value indicating whether <see cref="MatchKeyword"/> is a regular expression.
+        /// When false, the keyword is a case-insensitive substring.
+        /// </summary>
+        [XmlElement("match_regex")]
+        public bool MatchUseRegex { get; set; }
+
+        /// <summary>Serializes <see cref="MatchUseRegex"/> only when it is enabled.</summary>
+        public bool MatchUseRegexSpecified { get { return MatchUseRegex; } }
+
+        /// <summary>
+        /// Gets or sets an optional case-insensitive sender, feed, or contact filter. Empty matches any.
+        /// </summary>
+        [XmlElement("match_sender")]
+        public string MatchSender { get; set; }
+
         /// <summary>Gets or sets the action type (see <see cref="AutomationActionTypes"/>).</summary>
         [XmlAttribute(AttributeName = "action")]
         public string ActionType { get; set; }
@@ -68,6 +84,18 @@ namespace SilentNotes.Models
 
         /// <summary>Countdown timer finished.</summary>
         public const string TimerFinished = "TimerFinished";
+
+        /// <summary>A missed call was recorded by <c>MissedCallReceiver</c>.</summary>
+        public const string MissedCall = "MissedCall";
+
+        /// <summary>A device calendar event is about to start.</summary>
+        public const string CalendarEventStarting = "CalendarEventStarting";
+
+        /// <summary>Clipboard text matched a keyword or regular expression.</summary>
+        public const string ClipboardPatternMatch = "ClipboardPatternMatch";
+
+        /// <summary>A contact follow-up is due.</summary>
+        public const string ContactFollowUpDue = "ContactFollowUpDue";
     }
 
     /// <summary>Known automation action type names.</summary>
@@ -87,5 +115,17 @@ namespace SilentNotes.Models
 
         /// <summary>Open the RSS tab.</summary>
         public const string OpenRssTab = "OpenRssTab";
+
+        /// <summary>Save the first URL in the captured text to Booky.</summary>
+        public const string SaveUrlToBooky = "SaveUrlToBooky";
+
+        /// <summary>Send the captured text to the account's Telegram Saved Messages.</summary>
+        public const string ForwardToTelegram = "ForwardToTelegram";
+
+        /// <summary>Send the captured text by email. <see cref="AutomationRuleModel.ActionParam"/> is the recipient.</summary>
+        public const string ForwardToMail = "ForwardToMail";
+
+        /// <summary>Summarize the captured text with the configured AI provider and append it to today's note.</summary>
+        public const string RunAiSummaryIntoDailyNote = "RunAiSummaryIntoDailyNote";
     }
 }

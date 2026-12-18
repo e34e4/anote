@@ -1,0 +1,74 @@
+@using System.Linq
+@using MudBlazor
+@using SilentNotes.Services
+
+@inject ILanguageService LanguageService
+
+<MudOverlay Visible="Open" VisibleChanged="OpenChanged" AutoClose="true">
+	<MudCard Class="dialog" Style="width:460px; max-width:92vw;">
+		<MudCardContent>
+			<MudText Typo="Typo.subtitle2" Class="mb-2">@LanguageService["note_link_picker_title"]</MudText>
+			<MudTextField T="string" Value="@Filter" ValueChanged="FilterChanged" Immediate="true"
+				Placeholder="@LanguageService["note_link_picker_search"]"
+				Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search" />
+			<div style="max-height:320px; overflow-y:auto;" class="mt-2">
+				@if (Filtered.Count == 0)
+				{
+					<MudText Typo="Typo.caption" Class="mud-text-secondary">@LanguageService["note_link_picker_empty"]</MudText>
+				}
+				@foreach (NoteLinkPickerEntry entry in Filtered)
+				{
+					<div class="pa-2" style="cursor:pointer; border-bottom:1px solid #333333;"
+						@onclick="@(() => OnPick.InvokeAsync(entry))">
+						<MudText Typo="Typo.body2">@entry.Title</MudText>
+						<MudText Typo="Typo.caption" Class="mud-text-secondary">@entry.Kind · @entry.Detail</MudText>
+					</div>
+				}
+			</div>
+		</MudCardContent>
+		<MudCardActions Class="justify-end">
+			<MudButton OnClick="CloseAsync" Variant="Variant.Text" Color="Color.Default">@LanguageService["cancel"]</MudButton>
+		</MudCardActions>
+	</MudCard>
+</MudOverlay>
+
+@code {
+	[Parameter]
+	public bool Open { get; set; }
+
+	[Parameter]
+	public EventCallback<bool> OpenChanged { get; set; }
+
+	[Parameter]
+	public string Filter { get; set; }
+
+	[Parameter]
+	public EventCallback<string> FilterChanged { get; set; }
+
+	[Parameter]
+	public IEnumerable<NoteLinkPickerEntry> Entries { get; set; }
+
+	[Parameter]
+	public EventCallback<NoteLinkPickerEntry> OnPick { get; set; }
+
+	private List<NoteLinkPickerEntry> Filtered
+	{
+		get
+		{
+			List<NoteLinkPickerEntry> entries = Entries?.Where(entry => entry != null).ToList()
+				?? new List<NoteLinkPickerEntry>();
+			string filter = Filter?.Trim();
+			if (string.IsNullOrEmpty(filter))
+				return entries;
+
+			return entries
+				.Where(entry => (entry.SearchText ?? string.Empty).Contains(filter, StringComparison.InvariantCultureIgnoreCase))
+				.ToList();
+		}
+	}
+
+	private Task CloseAsync()
+	{
+		return OpenChanged.InvokeAsync(false);
+	}
+}
