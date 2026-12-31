@@ -87,6 +87,35 @@ namespace AnoteTest.Workers
             StringAssert.Contains(today.HtmlContent, "<p></p>");
         }
 
+        [TestMethod]
+        public void AppendLine_ReplacesTrailingEmptyParagraphAndEncodesHtml()
+        {
+            var note = new NoteModel
+            {
+                HtmlContent = "<h1>2026-12-31</h1><p></p>",
+            };
+
+            bool appended = DailyNoteHelper.AppendLine(note, "  buy <milk> & eggs\nsecond line  ");
+
+            Assert.IsTrue(appended);
+            Assert.AreEqual("<h1>2026-12-31</h1><p>buy &lt;milk&gt; &amp; eggs<br/>second line</p>", note.HtmlContent);
+        }
+
+        [TestMethod]
+        public void AppendLine_AppendsAfterExistingLines()
+        {
+            var note = new NoteModel
+            {
+                HtmlContent = "<h1>2026-12-31</h1><p>first</p>",
+            };
+
+            bool appended = DailyNoteHelper.AppendLine(note, "second");
+
+            Assert.IsTrue(appended);
+            Assert.AreEqual("<h1>2026-12-31</h1><p>first</p><p>second</p>", note.HtmlContent);
+            Assert.IsFalse(DailyNoteHelper.AppendLine(note, "   "));
+        }
+
         private static int CountOf(string text, string value)
         {
             int count = 0;

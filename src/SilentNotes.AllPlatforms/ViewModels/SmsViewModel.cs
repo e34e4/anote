@@ -6,11 +6,13 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Input;
 using CommunityToolkit.Mvvm.Input;
 using SilentNotes.Models;
 using SilentNotes.Services;
+using SilentNotes.Workers;
 
 namespace SilentNotes.ViewModels
 {
@@ -23,6 +25,8 @@ namespace SilentNotes.ViewModels
         private readonly IDeviceSmsService _smsService;
         private readonly ILanguageService _languageService;
         private readonly IFeedbackService _feedbackService;
+        private readonly NoteRepositoryModel _repositoryModel;
+        private readonly IDevicePhoneService _phoneService;
 
         private string _filter;
         private bool _hasPermission;
@@ -37,15 +41,24 @@ namespace SilentNotes.ViewModels
         private string _composerText;
         private bool _isSelectionMode;
         private readonly HashSet<long> _selectedMessageIds = new HashSet<long>();
+        private List<SmsRecipientSuggestion> _recipientSuggestions;
+        private Dictionary<string, SmsRecipientSuggestion> _recipientLookup;
 
         /// <summary>
         /// Initializes a new instance of the <see cref="SmsViewModel"/> class.
         /// </summary>
-        public SmsViewModel(IDeviceSmsService smsService, ILanguageService languageService, IFeedbackService feedbackService)
+        public SmsViewModel(
+            IDeviceSmsService smsService,
+            ILanguageService languageService,
+            IFeedbackService feedbackService,
+            NoteRepositoryModel repositoryModel = null,
+            IDevicePhoneService phoneService = null)
         {
             _smsService = smsService;
             _languageService = languageService;
             _feedbackService = feedbackService;
+            _repositoryModel = repositoryModel;
+            _phoneService = phoneService;
 
             OpenThreadCommand = new AsyncRelayCommand<SmsThreadItemViewModel>(OpenThreadAsync);
             ComposeNewCommand = new RelayCommand(ComposeNew);
@@ -162,7 +175,11 @@ namespace SilentNotes.ViewModels
         public string OpenAddress
         {
             get { return _openAddress; }
-            set { SetProperty(ref _openAddress, value); }
+            set
+            {
+                if (SetProperty(ref _openAddress, value))
+                    OnPropertyChanged(nameof(CanSend));
+            }
         }
 
         /// <summary>Gets the messages of the open conversation, the oldest first.</summary>
@@ -356,6 +373,8 @@ namespace SilentNotes.ViewModels
             _openAddress = null;
             _openTitle = null;
             _messages = new List<SmsMessageItemViewModel>();
+            _recipientSuggestions = null;
+            _recipientLookup = null;
             OnPropertyChanged(nameof(Messages), nameof(IsNewConversation), nameof(HasNoMessages), nameof(CanSend));
         }
 
@@ -403,6 +422,8 @@ namespace SilentNotes.ViewModels
             _openTitle = _languageService["sms_new_message"];
             _messages = new List<SmsMessageItemViewModel>();
             _composerText = body ?? string.Empty;
+            _recipientSuggestions = null;
+            _recipientLookup = null;
             IsConversationOpen = true;
             OnPropertyChanged(
                 nameof(IsNewConversation),
@@ -485,6 +506,124 @@ namespace SilentNotes.ViewModels
             if (digits.Length > 9)
                 digits = digits.Substring(digits.Length - 9);
             return string.IsNullOrEmpty(digits) ? null : digits;
+        }
+
+        private static string ExtractAllDigits(string number)
+        {
+            if (string.IsNullOrWhiteSpace(number))
+                return string.Empty;
+            return new string(number.Where(char.IsDigit).ToArray());
+        }
+
+        /// <summary>
+        /// Searches aNote's internal contacts storage and device call history for matching recipients.
+        /// </summary>
+        public async Task<IReadOnlyList<SmsRecipientSuggestion>> SearchRecipientsAsync(string query, CancellationToken cancellationToken = default)
+        {
+            await EnsureRecipientSuggestionsLoadedAsync().ConfigureAwait(false);
+            if (cancellationToken.IsCancellationRequested || _recipientSuggestions == null || _recipientSuggestions.Count == 0)
+                return Array.Empty<SmsRecipientSuggestion>();
+
+            string trimmed = query?.Trim();
+            if (string.IsNullOrEmpty(trimmed))
+                return _recipientSuggestions.Take(30).ToList();
+
+            string queryLower = trimmed.ToLowerInvariant();
+            string queryDigits = ExtractAllDigits(trimmed);
+
+            return _recipientSuggestions
+                .Where(s => s.Matches(queryLower, queryDigits))
+                .Take(30)
+                .ToList();
+        }
+
+        /// <summary>
+        /// Gets the cached recipient suggestion metadata for a phone number, if any.
+        /// </summary>
+        public SmsRecipientSuggestion GetRecipientSuggestion(string phoneNumber)
+        {
+            if (string.IsNullOrWhiteSpace(phoneNumber) || _recipientLookup == null)
+                return null;
+            _recipientLookup.TryGetValue(phoneNumber.Trim(), out SmsRecipientSuggestion suggestion);
+            return suggestion;
+        }
+
+        private async Task EnsureRecipientSuggestionsLoadedAsync()
+        {
+            if (_recipientSuggestions != null)
+                return;
+
+            var suggestions = new List<SmsRecipientSuggestion>();
+            var lookup = new Dictionary<string, SmsRecipientSuggestion>(StringComparer.Ordinal);
+            var seenKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            // Internal aNote contacts first (sorted by name, then phone).
+            if (_repositoryModel?.Contacts != null)
+            {
+                var contactEntries = new List<SmsRecipientSuggestion>();
+                foreach (ContactModel contact in _repositoryModel.Contacts)
+                {
+                    if (contact?.Phones == null)
+                        continue;
+                    string name = contact.Name?.Trim();
+                    foreach (string rawPhone in contact.Phones)
+                    {
+                        string phone = rawPhone?.Trim();
+                        if (string.IsNullOrEmpty(phone))
+                            continue;
+                        contactEntries.Add(new SmsRecipientSuggestion(name, phone, SmsRecipientSource.Contact));
+                    }
+                }
+
+                contactEntries.Sort((a, b) =>
+                {
+                    int nameCmp = string.Compare(a.DisplayName ?? string.Empty, b.DisplayName ?? string.Empty, StringComparison.CurrentCultureIgnoreCase);
+                    if (nameCmp != 0)
+                        return nameCmp;
+                    return string.Compare(a.PhoneNumber, b.PhoneNumber, StringComparison.OrdinalIgnoreCase);
+                });
+
+                foreach (SmsRecipientSuggestion entry in contactEntries)
+                {
+                    string key = NormalizePhoneDigits(entry.PhoneNumber) ?? entry.PhoneNumber;
+                    if (seenKeys.Add(key))
+                    {
+                        suggestions.Add(entry);
+                        lookup[entry.PhoneNumber] = entry;
+                    }
+                }
+            }
+
+            // Recent call history next (newest first, deduped against contacts and earlier calls).
+            if (_phoneService != null && _phoneService.IsSupported && _phoneService.HasPermissions)
+            {
+                try
+                {
+                    IReadOnlyList<CallLogEntryModel> callLog = await _phoneService.GetCallLogAsync().ConfigureAwait(false);
+                    if (callLog != null)
+                    {
+                        foreach (CallLogEntryModel call in callLog)
+                        {
+                            string phone = call?.Number?.Trim();
+                            if (string.IsNullOrEmpty(phone))
+                                continue;
+                            string key = NormalizePhoneDigits(phone) ?? phone;
+                            if (seenKeys.Add(key))
+                            {
+                                var entry = new SmsRecipientSuggestion(call.DisplayName?.Trim(), phone, SmsRecipientSource.CallLog);
+                                suggestions.Add(entry);
+                                lookup[entry.PhoneNumber] = entry;
+                            }
+                        }
+                    }
+                }
+                catch (Exception)
+                {
+                }
+            }
+
+            _recipientSuggestions = suggestions;
+            _recipientLookup = lookup;
         }
 
         private void LoadMessages()
@@ -695,6 +834,9 @@ namespace SilentNotes.ViewModels
     /// </summary>
     public class SmsMessageItemViewModel
     {
+        private IReadOnlyList<SmsEntity> _detectedEntities;
+        private IReadOnlyList<SmsEntity> _uniqueEntities;
+
         /// <summary>
         /// Initializes a new instance of the <see cref="SmsMessageItemViewModel"/> class.
         /// </summary>
@@ -722,6 +864,66 @@ namespace SilentNotes.ViewModels
         public string TimeText
         {
             get { return Model.DateUtc.ToLocalTime().ToString("g"); }
+        }
+
+        /// <summary>Gets all URLs and phone numbers detected in the message body.</summary>
+        public IReadOnlyList<SmsEntity> DetectedEntities
+        {
+            get { return _detectedEntities ??= SmsEntityExtractor.Extract(Model?.Body); }
+        }
+
+        /// <summary>Gets unique URLs and phone numbers detected in the message body.</summary>
+        public IReadOnlyList<SmsEntity> UniqueEntities
+        {
+            get { return _uniqueEntities ??= SmsEntityExtractor.ExtractUnique(Model?.Body); }
+        }
+    }
+
+    /// <summary>
+    /// Origin of a recipient suggestion shown in the SMS "To" autocomplete dropdown.
+    /// </summary>
+    public enum SmsRecipientSource
+    {
+        Contact,
+        CallLog,
+    }
+
+    /// <summary>
+    /// Represents a contact or recent caller suggested in the SMS "To" field.
+    /// </summary>
+    public class SmsRecipientSuggestion
+    {
+        private readonly string _displayNameLower;
+        private readonly string _phoneLower;
+        private readonly string _phoneDigits;
+
+        public SmsRecipientSuggestion(string displayName, string phoneNumber, SmsRecipientSource source)
+        {
+            DisplayName = string.IsNullOrWhiteSpace(displayName) ? null : displayName.Trim();
+            PhoneNumber = phoneNumber?.Trim() ?? string.Empty;
+            Source = source;
+            _displayNameLower = DisplayName?.ToLowerInvariant() ?? string.Empty;
+            _phoneLower = PhoneNumber.ToLowerInvariant();
+            _phoneDigits = new string(PhoneNumber.Where(char.IsDigit).ToArray());
+        }
+
+        public string DisplayName { get; }
+
+        public string PhoneNumber { get; }
+
+        public SmsRecipientSource Source { get; }
+
+        public bool Matches(string queryLower, string queryDigits)
+        {
+            if (string.IsNullOrEmpty(queryLower))
+                return true;
+            if (_displayNameLower.Contains(queryLower, StringComparison.Ordinal))
+                return true;
+            if (_phoneLower.Contains(queryLower, StringComparison.Ordinal))
+                return true;
+            if (!string.IsNullOrEmpty(queryDigits) && _phoneDigits.Contains(queryDigits, StringComparison.Ordinal))
+                return true;
+            return false;
         }
     }
 }

@@ -255,6 +255,7 @@ namespace SilentNotes.Services
                         break;
                     if (e == null || string.IsNullOrWhiteSpace(e.Number))
                         continue;
+                    e.Source = PhoneSpamEntryModel.NormalizeSource(e.Source);
                     _spamEntries[e.Number] = e;
                     count++;
                 }
@@ -494,10 +495,11 @@ namespace SilentNotes.Services
             return result;
         }
 
-        private static string MapMbagcCategoryId(int id)
+        internal static string MapMbagcCategoryId(int id)
         {
             return id switch
             {
+                0 => string.Empty,
                 1 => "Товары/маркетинг",
                 2 => "Сбор задолженностей",
                 3 => "Немой вызов",
@@ -517,7 +519,7 @@ namespace SilentNotes.Services
                 17 => "Сервис/услуги",
                 18 => "Робот/автомат",
                 100 => "Безопасный личный",
-                _ => "Спам / Нежелательный",
+                _ => string.Empty,
             };
         }
 
@@ -536,7 +538,7 @@ namespace SilentNotes.Services
             return raw;
         }
 
-        private static bool IsSpamCategoryText(string text)
+        internal static bool IsSpamCategoryText(string text)
         {
             if (string.IsNullOrWhiteSpace(text))
                 return false;
@@ -548,9 +550,8 @@ namespace SilentNotes.Services
                    lower.Contains("нежелат") ||
                    lower.Contains("опрос") ||
                    lower.Contains("робот") ||
-                   lower.Contains("финанс") ||
-                   lower.Contains("звон") ||
-                   lower.Contains("долг") ||
+                   lower.Contains("злонамер") ||
+                   lower.Contains("задолж") ||
                    lower.Contains("хулиган");
         }
 
@@ -590,7 +591,10 @@ namespace SilentNotes.Services
                             foreach (PhoneSpamEntryModel item in loaded)
                             {
                                 if (!string.IsNullOrEmpty(item?.Number))
+                                {
+                                    item.Source = PhoneSpamEntryModel.NormalizeSource(item.Source);
                                     _spamEntries[item.Number] = item;
+                                }
                             }
                         }
                     }

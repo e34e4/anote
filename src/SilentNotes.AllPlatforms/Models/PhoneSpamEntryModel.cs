@@ -32,7 +32,7 @@ namespace SilentNotes.Models
         public string Number { get; set; } = string.Empty;
 
         /// <summary>Gets or sets the overall rating (Negative = spam/scam, Positive = safe, Neutral = info).</summary>
-        public PhoneSpamRating Rating { get; set; } = PhoneSpamRating.Negative;
+        public PhoneSpamRating Rating { get; set; } = PhoneSpamRating.Neutral;
 
         /// <summary>Gets or sets the number of positive user reviews.</summary>
         public int PositiveCount { get; set; }
@@ -65,7 +65,28 @@ namespace SilentNotes.Models
         public DateTime UpdatedAtUtc { get; set; } = DateTime.UtcNow;
 
         /// <summary>Gets a value indicating whether this entry indicates an unwanted/spam caller.</summary>
-        public bool IsSpam => Rating == PhoneSpamRating.Negative || NegativeCount > PositiveCount;
+        public bool IsSpam => PositiveCount > NegativeCount
+            ? false
+            : (NegativeCount > PositiveCount || Rating == PhoneSpamRating.Negative);
+
+        /// <summary>
+        /// Splits comma-separated source names, trims whitespace, and removes duplicates while preserving order.
+        /// </summary>
+        public static string NormalizeSource(string rawSource)
+        {
+            if (string.IsNullOrWhiteSpace(rawSource))
+                return string.Empty;
+
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var unique = new List<string>();
+            foreach (string part in rawSource.Split(','))
+            {
+                string trimmed = part.Trim();
+                if (!string.IsNullOrEmpty(trimmed) && seen.Add(trimmed))
+                    unique.Add(trimmed);
+            }
+            return string.Join(", ", unique);
+        }
 
         /// <summary>Gets a concise single-line summary for display in call logs, numpad, and notifications.</summary>
         public string SummaryText
@@ -85,9 +106,10 @@ namespace SilentNotes.Models
                     parts.Add(Region);
                 if (NegativeCount > 0 || PositiveCount > 0)
                     parts.Add($"-{NegativeCount}/+{PositiveCount}");
-                if (!string.IsNullOrWhiteSpace(Source))
-                    parts.Add($"[{Source}]");
-                return parts.Count > 0 ? string.Join(" · ", parts) : Source;
+                string normalizedSource = NormalizeSource(Source);
+                if (!string.IsNullOrWhiteSpace(normalizedSource))
+                    parts.Add($"[{normalizedSource}]");
+                return parts.Count > 0 ? string.Join(" · ", parts) : normalizedSource;
             }
         }
     }

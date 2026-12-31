@@ -422,6 +422,15 @@ namespace SilentNotes.ViewModels
         }
 
         /// <summary>
+        /// Gets or sets the background Telegram check interval in minutes (0 = disabled, default 15).
+        /// </summary>
+        public int TelegramBackgroundCheckIntervalMinutes
+        {
+            get { return Model.TelegramBackgroundCheckIntervalMinutes; }
+            set { SetProperty(Model.TelegramBackgroundCheckIntervalMinutes, value, (int v) => Model.TelegramBackgroundCheckIntervalMinutes = v); }
+        }
+
+        /// <summary>
         /// Gets the command to reset the cloud settings.
         /// </summary>
         public ICommand ClearCloudSettingsCommand { get; private set; }

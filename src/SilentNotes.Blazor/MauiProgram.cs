@@ -274,6 +274,7 @@ public static class MauiProgram
             return schedule;
         });
         services.AddSingleton<ISecondaryBackgroundSyncSchedule>((serviceProvider) => new SecondaryBackgroundSyncSchedule());
+        services.AddSingleton<ITelegramBackgroundCheckSchedule>((serviceProvider) => new TelegramBackgroundCheckSchedule());
         services.AddSingleton<IAgendaScheduleService>((serviceProvider) => new AgendaScheduleService());
         services.AddSingleton<ISharingService>((serviceProvider) => new SharingService());
         services.AddSingleton<IAttachmentFileService>((serviceProvider) => new AttachmentFileService());
@@ -367,6 +368,9 @@ public static class MauiProgram
             serviceProvider.GetService<ISettingsService>(),
             serviceProvider.GetService<IManualBackupService>()));
         services.AddSingleton<ISecondaryBackgroundSyncSchedule>((serviceProvider) => new AndroidSecondaryBackgroundSyncSchedule(
+            serviceProvider.GetService<IAppContextService>(),
+            serviceProvider.GetService<ISettingsService>()));
+        services.AddSingleton<ITelegramBackgroundCheckSchedule>((serviceProvider) => new AndroidTelegramBackgroundCheckSchedule(
             serviceProvider.GetService<IAppContextService>(),
             serviceProvider.GetService<ISettingsService>()));
         services.AddSingleton<IRssKeywordNotifier>((serviceProvider) => new RssKeywordNotifier(

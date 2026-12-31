@@ -82,6 +82,32 @@ namespace SilentNotes.Workers
             return today;
         }
 
+        /// <summary>
+        /// Appends a new line (paragraph / sub-task) to a daily note and refreshes its modification time.
+        /// Replaces a trailing empty <c>&lt;p&gt;&lt;/p&gt;</c> placeholder when present.
+        /// </summary>
+        public static bool AppendLine(NoteModel note, string text)
+        {
+            if (note == null || string.IsNullOrWhiteSpace(text))
+                return false;
+
+            string normalized = text.Replace("\r\n", "\n").Replace("\r", "\n").Trim();
+            if (normalized.Length == 0)
+                return false;
+
+            string encoded = WebUtility.HtmlEncode(normalized).Replace("\n", "<br/>");
+            string block = "<p>" + encoded + "</p>";
+            string html = note.HtmlContent ?? string.Empty;
+
+            if (html.EndsWith("<p></p>", StringComparison.OrdinalIgnoreCase))
+                note.HtmlContent = html.Substring(0, html.Length - "<p></p>".Length) + block;
+            else
+                note.HtmlContent = string.IsNullOrEmpty(html) ? block : html + block;
+
+            note.RefreshModifiedAt();
+            return true;
+        }
+
         /// <summary>Finds today's note id, or null when missing.</summary>
         public static Guid? FindTodayId(NoteRepositoryModel repository)
         {

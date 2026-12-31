@@ -1,0 +1,4 @@
+• SMS: searchable dropdown in the "To" field for new messages using internal contacts and call history (deduplicated, with contact precedence), plus URL/phone entity extraction and quick copy buttons.
+• Telegram: optional background check scheduling on Android.
+• Phone: spam database query and entry updates.
+• General: updates to Process Text handling, Abro browser page, daily note helper, and settings persistence.

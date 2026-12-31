@@ -1,6 +1,7 @@
 @using MudBlazor
 @using SilentNotes.Services
 @using SilentNotes.ViewModels
+@using SilentNotes.Workers
 @implements IDisposable
 
 @inject ILanguageService LanguageService
@@ -9,6 +10,7 @@
 @inject IWebdavQuickSaveService WebdavQuickSaveService
 @inject ISharingService SharingService
 @inject IFeedbackService FeedbackService
+@inject IClipboardService ClipboardService
 
 <style type="text/css">
 	.sms-root {
@@ -143,11 +145,80 @@
 		margin-top: 2px;
 		text-align: right;
 	}
+	.sms-entity {
+		text-decoration: underline;
+		text-underline-offset: 2px;
+		cursor: pointer;
+	}
+	.sms-entity-url {
+		color: #64b5f6;
+	}
+	.sms-entity-phone {
+		color: #81c784;
+		text-decoration-style: dotted;
+	}
+	.sms-entity-actions {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 4px;
+		margin-top: 6px;
+	}
+	.sms-entity-copy-btn {
+		display: inline-flex;
+		align-items: center;
+		gap: 4px;
+		max-width: 100%;
+		padding: 2px 8px;
+		border: 1px solid rgba(255, 255, 255, 0.22);
+		border-radius: 12px;
+		background-color: rgba(255, 255, 255, 0.08);
+		color: #e0e0e0;
+		font-size: 0.72rem;
+		line-height: 1.4;
+		cursor: pointer;
+	}
+	.sms-entity-copy-btn:active {
+		background-color: rgba(255, 255, 255, 0.2);
+	}
+	.sms-entity-copy-label {
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		max-width: 180px;
+	}
 	.sms-composer {
 		display: flex;
 		align-items: flex-end;
 		gap: 6px;
 		margin-top: 10px;
+	}
+	.sms-recipient-item {
+		display: flex;
+		align-items: center;
+		gap: 10px;
+		padding: 2px 0;
+	}
+	.sms-recipient-icon {
+		color: #9e9e9e;
+		flex-shrink: 0;
+	}
+	.sms-recipient-text {
+		min-width: 0;
+		overflow: hidden;
+	}
+	.sms-recipient-name {
+		font-size: 0.9rem;
+		font-weight: 500;
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+	.sms-recipient-phone {
+		font-size: 0.78rem;
+		color: #9e9e9e;
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
 	}
 </style>
 
@@ -188,7 +259,43 @@
 
 		@if (ViewModel.IsNewConversation && !ViewModel.IsSelectionMode)
 		{
-			<MudTextField T="string" @bind-Value="ViewModel.OpenAddress" Label="@LanguageService["sms_to"]" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-2" />
+			<MudAutocomplete T="string"
+				Value="ViewModel.OpenAddress"
+				ValueChanged="OnRecipientChanged"
+				SearchFunc="SearchRecipientsAsync"
+				Label="@LanguageService["sms_to"]"
+				Variant="Variant.Outlined"
+				Margin="Margin.Dense"
+				Dense="true"
+				CoerceText="true"
+				CoerceValue="true"
+				Clearable="true"
+				MaxItems="30"
+				MinCharacters="0"
+				DebounceInterval="150"
+				ResetValueOnEmptyText="true"
+				Class="mb-2">
+				<ItemTemplate Context="phone">
+					@{
+						var suggestion = ViewModel.GetRecipientSuggestion(phone);
+					}
+					<div class="sms-recipient-item">
+						<MudIcon Icon="@(suggestion?.Source == SmsRecipientSource.Contact ? Icons.Material.Filled.Person : Icons.Material.Filled.History)"
+							Size="Size.Small" Class="sms-recipient-icon" />
+						<div class="sms-recipient-text">
+							@if (!string.IsNullOrWhiteSpace(suggestion?.DisplayName))
+							{
+								<div class="sms-recipient-name">@suggestion.DisplayName</div>
+								<div class="sms-recipient-phone">@phone</div>
+							}
+							else
+							{
+								<div class="sms-recipient-name">@phone</div>
+							}
+						</div>
+					</div>
+				</ItemTemplate>
+			</MudAutocomplete>
 		}
 
 		@if (ViewModel.NeedsDefaultApp)
@@ -218,8 +325,36 @@
 								{
 									<MudIcon Icon="@(ViewModel.IsSelected(message) ? Icons.Material.Filled.CheckCircle : Icons.Material.Outlined.RadioButtonUnchecked)" Size="Size.Small" Class="mt-1" />
 								}
-								<div>@message.Body</div>
+								@if (ViewModel.IsSelectionMode || message.DetectedEntities.Count == 0)
+								{
+									<div>@message.Body</div>
+								}
+								else
+								{
+									<div>
+										@RenderMessageBody(message)
+									</div>
+								}
 							</div>
+							@if (!ViewModel.IsSelectionMode && message.UniqueEntities.Count > 0)
+							{
+								<div class="sms-entity-actions" @onclick:stopPropagation="true">
+									@foreach (var entity in message.UniqueEntities)
+									{
+										bool isUrl = entity.Kind == SmsEntityKind.Url;
+										string copyTitle = isUrl ? LanguageService["sms_copy_link"] : LanguageService["sms_copy_phone"];
+										<button type="button"
+											class="sms-entity-copy-btn"
+											title="@copyTitle"
+											@onclick="() => CopyEntityAsync(entity)"
+											@onclick:stopPropagation="true">
+											<MudIcon Icon="@(isUrl ? Icons.Material.Filled.Link : Icons.Material.Filled.Phone)" Size="Size.Small" Style="font-size: 0.85rem;" />
+											<span class="sms-entity-copy-label">@FormatEntityLabel(entity)</span>
+											<MudIcon Icon="@Icons.Material.Filled.ContentCopy" Size="Size.Small" Style="font-size: 0.78rem; opacity: 0.85;" />
+										</button>
+									}
+								</div>
+							}
 							<div class="sms-bubble-time">@message.TimeText</div>
 						</div>
 						@if (!ViewModel.IsSelectionMode)
@@ -373,6 +508,17 @@
 		StateHasChanged();
 	}
 
+	private void OnRecipientChanged(string value)
+	{
+		ViewModel.OpenAddress = value;
+	}
+
+	private async Task<IEnumerable<string>> SearchRecipientsAsync(string query, CancellationToken cancellationToken)
+	{
+		IReadOnlyList<SmsRecipientSuggestion> suggestions = await ViewModel.SearchRecipientsAsync(query, cancellationToken);
+		return suggestions.Select(s => s.PhoneNumber);
+	}
+
 	private async Task SendAsync()
 	{
 		await ViewModel.SendAsync();
@@ -457,6 +603,71 @@
 		if (message == null || string.IsNullOrEmpty(message.Body))
 			return;
 		await SharingService.ShareText(message.Body);
+	}
+
+	private RenderFragment RenderMessageBody(SmsMessageItemViewModel message) => builder =>
+	{
+		string body = message.Body ?? string.Empty;
+		IReadOnlyList<SmsEntity> entities = message.DetectedEntities;
+		int pos = 0;
+		int seq = 0;
+
+		foreach (SmsEntity entity in entities)
+		{
+			if (entity.Start > pos)
+			{
+				builder.AddContent(seq++, body.Substring(pos, entity.Start - pos));
+			}
+
+			string cssClass = entity.Kind == SmsEntityKind.Url
+				? "sms-entity sms-entity-url"
+				: "sms-entity sms-entity-phone";
+			string copyTitle = entity.Kind == SmsEntityKind.Url
+				? LanguageService["sms_copy_link"]
+				: LanguageService["sms_copy_phone"];
+			SmsEntity captured = entity;
+
+			builder.OpenElement(seq++, "span");
+			builder.AddAttribute(seq++, "class", cssClass);
+			builder.AddAttribute(seq++, "title", copyTitle);
+			builder.AddAttribute(seq++, "oncontextmenu", EventCallback.Factory.Create(this, () => CopyEntityAsync(captured)));
+			builder.AddEventPreventDefaultAttribute(seq++, "oncontextmenu", true);
+			builder.AddEventStopPropagationAttribute(seq++, "oncontextmenu", true);
+			builder.AddContent(seq++, entity.Value);
+			builder.CloseElement();
+
+			pos = entity.Start + entity.Length;
+		}
+
+		if (pos < body.Length)
+		{
+			builder.AddContent(seq++, body.Substring(pos));
+		}
+	};
+
+	private static string FormatEntityLabel(SmsEntity entity)
+	{
+		if (entity.Kind == SmsEntityKind.Url)
+		{
+			string label = entity.Value;
+			if (label.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+				label = label.Substring(8);
+			else if (label.StartsWith("http://", StringComparison.OrdinalIgnoreCase))
+				label = label.Substring(7);
+			if (label.Length > 28)
+				label = label.Substring(0, 27) + "…";
+			return label;
+		}
+
+		return entity.Value;
+	}
+
+	private async Task CopyEntityAsync(SmsEntity entity)
+	{
+		if (entity == null || string.IsNullOrEmpty(entity.Value))
+			return;
+		await ClipboardService.SetTextAsync(entity.Value);
+		FeedbackService.ShowToast(LanguageService.LoadTextFmt("sms_copied", entity.Value));
 	}
 
 	/// <inheritdoc/>

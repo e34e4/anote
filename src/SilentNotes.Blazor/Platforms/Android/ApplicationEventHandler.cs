@@ -922,6 +922,7 @@ namespace SilentNotes.Platforms
             {
                 Ioc.Instance.GetService<IManualBackupScheduleService>()?.EnsureScheduled();
                 Ioc.Instance.GetService<ISecondaryBackgroundSyncSchedule>()?.EnsureScheduled();
+                Ioc.Instance.GetService<ITelegramBackgroundCheckSchedule>()?.EnsureScheduled();
             }
             catch (Exception ex)
             {

@@ -138,6 +138,7 @@ namespace SilentNotes.Platforms
         private bool _closing;
         private readonly string _initialUrl;
         private readonly AbroStartAction _startAction;
+        private readonly bool _initialNewTab;
         private CancellationTokenSource _suggestCts;
         private int _suggestSeq;
         private static WeakReference<AbroBrowserPage> _liveInstance;
@@ -149,11 +150,12 @@ namespace SilentNotes.Platforms
             Bookmarks,
         }
 
-        public AbroBrowserPage(string initialUrl = null, AbroStartAction startAction = AbroStartAction.None)
+        public AbroBrowserPage(string initialUrl = null, AbroStartAction startAction = AbroStartAction.None, bool openInNewTab = false)
         {
             BackgroundColor = Colors.Black;
             _initialUrl = initialUrl;
             _startAction = startAction;
+            _initialNewTab = openInNewTab;
 
             _rootDir = ResolveRootDirectory();
             AnoteFileLog.Info("Abro", "Storage root: " + _rootDir);
@@ -790,7 +792,9 @@ namespace SilentNotes.Platforms
                     action = (AbroStartAction)raw;
             }
 
-            var page = new AbroBrowserPage(url, action);
+            bool newTab = intent?.GetBooleanExtra(global::Android.Provider.Browser.ExtraCreateNewTab, false) ?? false;
+
+            var page = new AbroBrowserPage(url, action, newTab);
             bool started = false;
             page.Appearing += async (s, e) =>
             {
@@ -819,6 +823,7 @@ namespace SilentNotes.Platforms
                 return;
 
             string url = ResolveUrlFromIntent(intent);
+            bool newTab = intent.GetBooleanExtra(global::Android.Provider.Browser.ExtraCreateNewTab, false);
             AbroStartAction action = AbroStartAction.None;
             if (intent.HasExtra(AbroBrowserActivity.ExtraStartAction))
             {
@@ -827,15 +832,21 @@ namespace SilentNotes.Platforms
                     action = (AbroStartAction)raw;
             }
 
-            MainThread.BeginInvokeOnMainThread(() => ApplyIncoming(page, url, action));
+            MainThread.BeginInvokeOnMainThread(() => ApplyIncoming(page, url, action, newTab));
         }
 
-        private static void ApplyIncoming(AbroBrowserPage page, string url, AbroStartAction startAction)
+        private static void ApplyIncoming(AbroBrowserPage page, string url, AbroStartAction startAction, bool newTab)
         {
             try
             {
                 if (!string.IsNullOrWhiteSpace(url))
-                    page.OpenOrNavigate(NormalizeAddress(url) ?? url);
+                {
+                    string target = NormalizeAddress(url) ?? url;
+                    if (newTab)
+                        page.AddTab(target, select: true);
+                    else
+                        page.OpenOrNavigate(target);
+                }
 
                 if (startAction == AbroStartAction.History)
                     _ = page.ShowHistoryAsync();
@@ -854,7 +865,13 @@ namespace SilentNotes.Platforms
             try
             {
                 if (!string.IsNullOrWhiteSpace(_initialUrl))
-                    OpenOrNavigate(NormalizeAddress(_initialUrl) ?? _initialUrl);
+                {
+                    string target = NormalizeAddress(_initialUrl) ?? _initialUrl;
+                    if (_initialNewTab)
+                        AddTab(target, select: true);
+                    else
+                        OpenOrNavigate(target);
+                }
 
                 if (_startAction == AbroStartAction.History)
                     await ShowHistoryAsync().ConfigureAwait(true);

@@ -17,6 +17,7 @@ using Javax.Security.Auth.X500;
 using SilentNotes.Crypto;
 using SilentNotes.Crypto.SymmetricEncryption;
 using SilentNotes.Services;
+using SilentNotes.Workers;
 
 namespace SilentNotes.Platforms.Services
 {
@@ -65,10 +66,11 @@ namespace SilentNotes.Platforms.Services
                 cipher.Init(CipherMode.EncryptMode, publicKey);
                 encryptedRandomKey = cipher.DoFinal(randomKey);
             }
-            catch (Exception)
+            catch (Exception ex)
             {
                 // Seems there are exotic devices, which do not support the keystore properly.
                 // The least we can do is obfuscating the key.
+                AnoteFileLog.Warn("DataProtection", "AndroidKeyStore protect failed; falling back to obfuscation", ex);
                 encryptedRandomKey = CryptoUtils.Obfuscate(randomKey, CryptoUtils.StringToSecureString(Obcake), _randomService);
             }
 
@@ -104,9 +106,14 @@ namespace SilentNotes.Platforms.Services
                     cipher.Init(CipherMode.DecryptMode, privateKey);
                     storedKey = cipher.DoFinal(encryptedStoredKey);
                 }
+                else
+                {
+                    AnoteFileLog.Warn("DataProtection", "AndroidKeyStore alias missing during unprotect; falling back to deobfuscation");
+                }
             }
-            catch (Exception)
+            catch (Exception ex)
             {
+                AnoteFileLog.Warn("DataProtection", "AndroidKeyStore unprotect failed; falling back to deobfuscation", ex);
                 storedKey = null;
             }
 

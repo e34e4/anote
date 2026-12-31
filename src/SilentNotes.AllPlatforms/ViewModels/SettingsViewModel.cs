@@ -213,6 +213,7 @@ namespace SilentNotes.ViewModels
                 string.GetHashCode(settings.SelectedKdfAlgorithm),
                 settings.AutoSyncMode.GetHashCode(),
                 settings.BackgroundSyncSecondaryStores.GetHashCode(),
+                settings.TelegramBackgroundCheckIntervalMinutes.GetHashCode(),
                 settings.PreventScreenshots.GetHashCode(),
                 settings.AlwaysEnglish.GetHashCode(),
                 settings.ShowFloatingButton.GetHashCode(),
@@ -305,6 +306,7 @@ namespace SilentNotes.ViewModels
                 try
                 {
                     Ioc.Instance.GetService<ISecondaryBackgroundSyncSchedule>()?.Reschedule();
+                    Ioc.Instance.GetService<ITelegramBackgroundCheckSchedule>()?.Reschedule();
                 }
                 catch (Exception)
                 {

@@ -725,7 +725,7 @@
 					{
 						<span class="phone-badge-blocked">@LanguageService["dialer_blocked_badge"]</span>
 					}
-					@if (item.SpamInfo != null)
+					@if (item.SpamInfo != null && !string.IsNullOrWhiteSpace(item.SpamInfo.Category))
 					{
 						<span class="@(item.IsSpam ? "phone-badge-spam" : "phone-badge-safe")">@item.SpamInfo.Category</span>
 					}

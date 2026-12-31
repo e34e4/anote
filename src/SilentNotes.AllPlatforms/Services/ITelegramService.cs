@@ -90,6 +90,13 @@ namespace SilentNotes.Services
         /// <summary>Connects (or resumes) an existing account session.</summary>
         Task<TelegramOperationResult> ConnectAccountAsync(string accountId, CancellationToken cancellationToken = default);
 
+        /// <summary>
+        /// Performs a short background wake-up for logged-in accounts that are not already connected,
+        /// catches up missed updates via the saved update state, posts notifications for mentions/replies
+        /// and unmuted chats, and disconnects cleanly. Returns the number of notifications posted.
+        /// </summary>
+        Task<int> CheckBackgroundUpdatesAsync(CancellationToken cancellationToken = default);
+
         /// <summary>Disconnects an account client without removing it from the store.</summary>
         Task DisconnectAccountAsync(string accountId);
 

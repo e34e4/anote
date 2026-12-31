@@ -530,6 +530,7 @@ namespace SilentNotes.Services
                 AuthState = TelegramAuthState.Ready,
             };
             _runtimes[pending.Account.Id] = runtime;
+            ActiveSessionAccountIds[pending.Account.Id] = 0;
             _pendingLogin = null;
             _lastCodeDeliveryHint = string.Empty;
             _lastQrLoginUrl = string.Empty;
@@ -642,6 +643,7 @@ namespace SilentNotes.Services
                 AuthState = TelegramAuthState.Connecting,
             };
             _runtimes[accountId] = runtime;
+            ActiveSessionAccountIds[accountId] = 0;
             RaiseAuthChanged();
 
             try
@@ -786,6 +788,99 @@ namespace SilentNotes.Services
 
 
         /// <inheritdoc/>
+        public async Task<int> CheckBackgroundUpdatesAsync(CancellationToken cancellationToken = default)
+        {
+            if (_disposed)
+                return 0;
+
+            if (_internetStateService != null && !_internetStateService.IsInternetConnected())
+                return 0;
+
+            TelegramStoreModel store = LoadStore();
+            if (store == null || store.ApiId <= 0 || string.IsNullOrWhiteSpace(store.ApiHash) || store.Accounts.Count == 0)
+                return 0;
+
+            int totalNotifications = 0;
+            foreach (TelegramAccountModel account in store.Accounts.ToList())
+            {
+                if (cancellationToken.IsCancellationRequested)
+                    break;
+                if (account == null || string.IsNullOrEmpty(account.Id))
+                    continue;
+                // Skip accounts already connected in the foreground app (they receive live updates).
+                if (IsLiveConnected(account.Id) || !ActiveSessionAccountIds.TryAdd(account.Id, 0))
+                    continue;
+
+                AccountRuntime runtime = null;
+                try
+                {
+                    await _connectGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+                    try
+                    {
+                        EnsureDirectories();
+                        Client client = CreateClient(store, account);
+                        runtime = new AccountRuntime
+                        {
+                            AccountId = account.Id,
+                            Account = account,
+                            Client = client,
+                            AuthState = TelegramAuthState.Connecting,
+                            IsBackgroundCheck = true,
+                        };
+                        _runtimes[account.Id] = runtime;
+
+                        EnsureCompatibleLogging();
+                        await WithTimeout(
+                            client.ConnectAsync(),
+                            ConnectTimeout,
+                            "Telegram background connect timed out.",
+                            cancellationToken).ConfigureAwait(false);
+
+                        if (client.UserId == 0)
+                            continue;
+
+                        await WithTimeout(
+                            client.LoginUserIfNeeded(reloginOnFailedResume: false),
+                            ConnectTimeout,
+                            "Telegram background login resume timed out.",
+                            cancellationToken).ConfigureAwait(false);
+
+                        runtime.AuthState = TelegramAuthState.Ready;
+                        // Load dialogs first so mute flags and titles are known before replaying updates.
+                        await RefreshChatsCoreOnceAsync(runtime, cancellationToken).ConfigureAwait(false);
+                        AttachUpdateManager(runtime);
+                        await AssertOfflineAsync(client).ConfigureAwait(false);
+                    }
+                    finally
+                    {
+                        _connectGate.Release();
+                    }
+
+                    // Give WTelegram UpdateManager a brief window to catch up and emit missed updates.
+                    await Task.Delay(BackgroundUpdateDrainDelay, cancellationToken).ConfigureAwait(false);
+                    totalNotifications += Volatile.Read(ref runtime.BackgroundNotificationsPosted);
+                }
+                catch (OperationCanceledException)
+                {
+                    break;
+                }
+                catch (Exception ex)
+                {
+                    AnoteFileLog.Warn("Tg", "Background update check failed for " + account.Id + ": " + ex.Message);
+                }
+                finally
+                {
+                    if (runtime != null)
+                        await DisconnectAccountAsync(account.Id).ConfigureAwait(false);
+                    else
+                        ActiveSessionAccountIds.TryRemove(account.Id, out _);
+                }
+            }
+
+            return totalNotifications;
+        }
+
+        /// <inheritdoc/>
         public async Task DisconnectAccountAsync(string accountId)
         {
             if (string.IsNullOrEmpty(accountId))
@@ -794,6 +889,7 @@ namespace SilentNotes.Services
             if (!_runtimes.TryRemove(accountId, out AccountRuntime runtime))
                 return;
 
+            ActiveSessionAccountIds.TryRemove(accountId, out _);
             StopOfflineTimer(runtime);
             runtime.AuthState = TelegramAuthState.LoggedOut;
             if (runtime.Client != null)

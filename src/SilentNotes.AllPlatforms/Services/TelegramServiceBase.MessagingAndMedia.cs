@@ -567,8 +567,12 @@ namespace SilentNotes.Services
                     or UpdateReadHistoryInbox or UpdateReadHistoryOutbox
                     or UpdateReadChannelInbox)
                 {
-                    // Lightweight refresh of chat list previews; do NOT mark read here.
-                    _ = RefreshChatsAsync(runtime.AccountId);
+                    // Skip full dialog reloads during short background wake-ups to save battery/data.
+                    if (!runtime.IsBackgroundCheck)
+                    {
+                        // Lightweight refresh of chat list previews; do NOT mark read here.
+                        _ = RefreshChatsAsync(runtime.AccountId);
+                    }
                 }
             }
             catch (Exception)
@@ -637,8 +641,8 @@ namespace SilentNotes.Services
                 if (isMention || isReplyToUs)
                     MentionOrReplyReceived?.Invoke(model);
 
-                // Push for every incoming message unless the chat is open or muted.
-                if (!isOpen && !isMuted)
+                // Notify for unmuted chats, and also for mentions/replies even in muted chats.
+                if (ShouldNotifyIncomingMessage(isOpen, isMuted, isMention, isReplyToUs))
                 {
                     string title = string.IsNullOrWhiteSpace(chatTitle)
                         ? (string.IsNullOrEmpty(model.FromName) ? "Telegram" : model.FromName)
@@ -648,6 +652,7 @@ namespace SilentNotes.Services
                         body = "New message";
                     bool silent = msg.flags.HasFlag(Message.Flags.silent);
                     ShowIncomingMessageNotification(title, body, chatKey, silent);
+                    Interlocked.Increment(ref runtime.BackgroundNotificationsPosted);
                 }
             }
 

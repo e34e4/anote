@@ -410,6 +410,7 @@
     <Compile Include="$(MSBuildThisFileDirectory)Services\PasswordVaultSyncService.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Workers\TotpService.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Workers\BitwardenImporter.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Workers\SmsEntityExtractor.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Workers\SmsOtpExtractor.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)ViewModels\PasswordViewModel.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Models\TelegramModels.cs" />
@@ -434,6 +435,8 @@
     <Compile Include="$(MSBuildThisFileDirectory)Workers\SyncStatusSnapshot.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Services\ISecondaryBackgroundSyncSchedule.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Services\SecondaryBackgroundSyncSchedule.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Services\ITelegramBackgroundCheckSchedule.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Services\TelegramBackgroundCheckSchedule.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Services\BackgroundSecondarySync.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Services\RssBackgroundRefresh.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Workers\NoteHtmlUtils.cs" />

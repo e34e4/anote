@@ -339,24 +339,39 @@ namespace SilentNotes.Services
             {
             }
 
-            var candidates = new List<PhoneSpamEntryModel>();
-            if (local != null) candidates.Add(local);
-            if (mbagcTask.Status == TaskStatus.RanToCompletion && mbagcTask.Result != null) candidates.Add(mbagcTask.Result);
-            if (mbagcShardTask.Status == TaskStatus.RanToCompletion && mbagcShardTask.Result != null) candidates.Add(mbagcShardTask.Result);
-            if (mbagcPageTask.Status == TaskStatus.RanToCompletion && mbagcPageTask.Result != null) candidates.Add(mbagcPageTask.Result);
-            if (zvoniliMeTask.Status == TaskStatus.RanToCompletion && zvoniliMeTask.Result != null) candidates.Add(zvoniliMeTask.Result);
-            if (whoCallsTask.Status == TaskStatus.RanToCompletion && whoCallsTask.Result != null) candidates.Add(whoCallsTask.Result);
-            if (voprosoffTask.Status == TaskStatus.RanToCompletion && voprosoffTask.Result != null) candidates.Add(voprosoffTask.Result);
-            if (zvoniliComTask.Status == TaskStatus.RanToCompletion && zvoniliComTask.Result != null) candidates.Add(zvoniliComTask.Result);
-            if (callFilterTask.Status == TaskStatus.RanToCompletion && callFilterTask.Result != null) candidates.Add(callFilterTask.Result);
+            var onlineCandidates = new List<PhoneSpamEntryModel>();
+            if (mbagcTask.Status == TaskStatus.RanToCompletion && mbagcTask.Result != null) onlineCandidates.Add(mbagcTask.Result);
+            if (mbagcShardTask.Status == TaskStatus.RanToCompletion && mbagcShardTask.Result != null) onlineCandidates.Add(mbagcShardTask.Result);
+            if (mbagcPageTask.Status == TaskStatus.RanToCompletion && mbagcPageTask.Result != null) onlineCandidates.Add(mbagcPageTask.Result);
+            if (zvoniliMeTask.Status == TaskStatus.RanToCompletion && zvoniliMeTask.Result != null) onlineCandidates.Add(zvoniliMeTask.Result);
+            if (whoCallsTask.Status == TaskStatus.RanToCompletion && whoCallsTask.Result != null) onlineCandidates.Add(whoCallsTask.Result);
+            if (voprosoffTask.Status == TaskStatus.RanToCompletion && voprosoffTask.Result != null) onlineCandidates.Add(voprosoffTask.Result);
+            if (zvoniliComTask.Status == TaskStatus.RanToCompletion && zvoniliComTask.Result != null) onlineCandidates.Add(zvoniliComTask.Result);
+            if (callFilterTask.Status == TaskStatus.RanToCompletion && callFilterTask.Result != null) onlineCandidates.Add(callFilterTask.Result);
 
             (string mnpOperator, string mnpRegion) = mnpTask.Status == TaskStatus.RanToCompletion
                 ? mnpTask.Result
                 : (null, null);
 
-            if (candidates.Count == 0 && string.IsNullOrEmpty(mnpOperator) && string.IsNullOrEmpty(mnpRegion))
+            if (local == null && onlineCandidates.Count == 0 && string.IsNullOrEmpty(mnpOperator) && string.IsNullOrEmpty(mnpRegion))
                 return null;
 
+            PhoneSpamEntryModel merged = MergeLookupCandidates(canonical, local, onlineCandidates, mnpOperator, mnpRegion);
+
+            // Cache into local database if it has meaningful category/title/reviews
+            if (merged.IsSpam || !string.IsNullOrWhiteSpace(merged.Category) || !string.IsNullOrWhiteSpace(merged.Title))
+                UpsertSpamEntry(merged);
+
+            return merged;
+        }
+
+        internal static PhoneSpamEntryModel MergeLookupCandidates(
+            string canonical,
+            PhoneSpamEntryModel local,
+            IReadOnlyList<PhoneSpamEntryModel> onlineCandidates,
+            string mnpOperator = null,
+            string mnpRegion = null)
+        {
             var merged = new PhoneSpamEntryModel
             {
                 Number = canonical,
@@ -364,22 +379,66 @@ namespace SilentNotes.Services
                 UpdatedAtUtc = DateTime.UtcNow,
             };
 
-            var sources = new List<string>();
-            foreach (PhoneSpamEntryModel c in candidates)
-            {
-                if (c.Rating == PhoneSpamRating.Negative)
-                    merged.Rating = PhoneSpamRating.Negative;
-                else if (c.Rating == PhoneSpamRating.Positive && merged.Rating == PhoneSpamRating.Neutral)
-                    merged.Rating = PhoneSpamRating.Positive;
+            var metadataCandidates = new List<PhoneSpamEntryModel>();
+            if (onlineCandidates != null)
+                metadataCandidates.AddRange(onlineCandidates.Where(c => c != null));
+            if (local != null)
+                metadataCandidates.Add(local);
 
+            var ratingCandidates = onlineCandidates != null && onlineCandidates.Any(c => c != null)
+                ? onlineCandidates.Where(c => c != null).ToList()
+                : (local != null ? new List<PhoneSpamEntryModel> { local } : new List<PhoneSpamEntryModel>());
+
+            foreach (PhoneSpamEntryModel c in ratingCandidates)
+            {
                 merged.PositiveCount = Math.Max(merged.PositiveCount, c.PositiveCount);
                 merged.NegativeCount = Math.Max(merged.NegativeCount, c.NegativeCount);
                 merged.NeutralCount = Math.Max(merged.NeutralCount, c.NeutralCount);
+            }
 
-                if (string.IsNullOrWhiteSpace(merged.Category) && !string.IsNullOrWhiteSpace(c.Category) &&
+            if (merged.PositiveCount > merged.NegativeCount)
+            {
+                merged.Rating = PhoneSpamRating.Positive;
+            }
+            else if (merged.NegativeCount > merged.PositiveCount)
+            {
+                merged.Rating = PhoneSpamRating.Negative;
+            }
+            else
+            {
+                bool hasPositive = ratingCandidates.Any(c => c.Rating == PhoneSpamRating.Positive);
+                bool hasNegative = ratingCandidates.Any(c => c.Rating == PhoneSpamRating.Negative);
+                if (hasNegative && !hasPositive)
+                    merged.Rating = PhoneSpamRating.Negative;
+                else if (hasPositive && !hasNegative)
+                    merged.Rating = PhoneSpamRating.Positive;
+                else
+                    merged.Rating = PhoneSpamRating.Neutral;
+            }
+
+            var sourceSeen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var sources = new List<string>();
+            void AddSources(string raw)
+            {
+                if (string.IsNullOrWhiteSpace(raw))
+                    return;
+                foreach (string part in raw.Split(','))
+                {
+                    string trimmed = part.Trim();
+                    if (!string.IsNullOrEmpty(trimmed) && sourceSeen.Add(trimmed))
+                        sources.Add(trimmed);
+                }
+            }
+
+            foreach (PhoneSpamEntryModel c in metadataCandidates)
+            {
+                if (string.IsNullOrWhiteSpace(merged.Category) &&
+                    !string.IsNullOrWhiteSpace(c.Category) &&
                     !string.Equals(c.Category, "Без категории", StringComparison.OrdinalIgnoreCase))
                 {
-                    merged.Category = c.Category;
+                    // Avoid attaching a spam label (like "Мошенники") to a number with a positive consensus.
+                    if (merged.Rating != PhoneSpamRating.Positive || !IsSpamCategoryText(c.Category))
+                        merged.Category = c.Category;
                 }
                 if (string.IsNullOrWhiteSpace(merged.Title) && !string.IsNullOrWhiteSpace(c.Title))
                     merged.Title = c.Title;
@@ -389,25 +448,19 @@ namespace SilentNotes.Services
                     merged.Operator = c.Operator;
                 if (string.IsNullOrWhiteSpace(merged.Region) && !string.IsNullOrWhiteSpace(c.Region))
                     merged.Region = c.Region;
-                if (!string.IsNullOrWhiteSpace(c.Source) && !sources.Contains(c.Source))
-                    sources.Add(c.Source);
+
+                AddSources(c.Source);
             }
 
             if (string.IsNullOrWhiteSpace(merged.Operator) && !string.IsNullOrWhiteSpace(mnpOperator))
             {
                 merged.Operator = mnpOperator;
-                if (!sources.Contains("voxlink/htmlweb"))
-                    sources.Add("voxlink/htmlweb");
+                AddSources("voxlink/htmlweb");
             }
             if (string.IsNullOrWhiteSpace(merged.Region) && !string.IsNullOrWhiteSpace(mnpRegion))
                 merged.Region = mnpRegion;
 
             merged.Source = string.Join(", ", sources);
-
-            // Cache into local database if it has meaningful category/title/reviews
-            if (merged.IsSpam || !string.IsNullOrWhiteSpace(merged.Category) || !string.IsNullOrWhiteSpace(merged.Title))
-                UpsertSpamEntry(merged);
-
             return merged;
         }
 

@@ -52,6 +52,7 @@ namespace SilentNotes.Models
             Revision = NewestSupportedRevision;
             AutoSyncMode = AutoSynchronizationMode.CostFreeInternetOnly;
             BackgroundSyncSecondaryStores = true;
+            TelegramBackgroundCheckIntervalMinutes = 15;
             FontScale = 1.0;
             // aNote starts with a plain black background instead of the wallpaper of SilentNotes.
             UseSolidColorTheme = true;
@@ -364,6 +365,13 @@ namespace SilentNotes.Models
         /// </summary>
         [XmlElement("background_sync_secondary_stores")]
         public bool BackgroundSyncSecondaryStores { get; set; }
+
+        /// <summary>
+        /// Gets or sets the interval in minutes for periodic background Telegram checks on Android
+        /// (0 = disabled, default 15, minimum 15 enforced by Android WorkManager).
+        /// </summary>
+        [XmlElement("telegram_background_check_interval_minutes")]
+        public int TelegramBackgroundCheckIntervalMinutes { get; set; }
 
         /// <summary>
         /// Gets or sets the transfer code corresponding with the current repository.

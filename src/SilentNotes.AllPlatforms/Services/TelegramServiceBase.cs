@@ -35,9 +35,16 @@ namespace SilentNotes.Services
 #endif
 
         private static readonly TimeSpan OfflineRefreshInterval = TimeSpan.FromMinutes(4);
+        private static readonly TimeSpan BackgroundUpdateDrainDelay = TimeSpan.FromSeconds(3);
         /// <summary>Fail fast on flaky networks so the UI never sits on a spinner forever.</summary>
         private static readonly TimeSpan ConnectTimeout = TimeSpan.FromSeconds(12);
         private static readonly TimeSpan NetworkOperationTimeout = TimeSpan.FromSeconds(15);
+
+        /// <summary>
+        /// Process-wide tracker of account ids that currently have an active WTelegramClient session,
+        /// so a WorkManager worker running in the same process never opens a duplicate .session handle.
+        /// </summary>
+        private static readonly ConcurrentDictionary<string, byte> ActiveSessionAccountIds = new ConcurrentDictionary<string, byte>(StringComparer.Ordinal);
 
         private readonly IXmlFileService _xmlFileService;
         private readonly IDataProtectionService _dataProtectionService;
@@ -440,6 +447,13 @@ namespace SilentNotes.Services
             public bool IsQrLogin;
         }
 
+        /// <summary>
+        /// Returns whether an incoming Telegram message should post a system notification.
+        /// Open chats never notify; muted chats notify only for mentions or replies to us.
+        /// </summary>
+        public static bool ShouldNotifyIncomingMessage(bool isOpen, bool isMuted, bool isMention, bool isReplyToUs)
+            => !isOpen && (!isMuted || isMention || isReplyToUs);
+
         private sealed class AccountRuntime
         {
             public string AccountId;
@@ -447,6 +461,8 @@ namespace SilentNotes.Services
             public Client Client;
             public UpdateManager UpdateManager;
             public TelegramAuthState AuthState = TelegramAuthState.LoggedOut;
+            public bool IsBackgroundCheck;
+            public int BackgroundNotificationsPosted;
             public readonly object Gate = new object();
             public readonly List<TelegramChatModel> Chats = new List<TelegramChatModel>();
             public readonly List<TelegramMessageModel> Messages = new List<TelegramMessageModel>();

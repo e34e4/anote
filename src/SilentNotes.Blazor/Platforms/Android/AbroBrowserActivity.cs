@@ -63,6 +63,7 @@ namespace SilentNotes.Platforms
             {
                 Intent?.RemoveExtra(ExtraUrl);
                 Intent?.RemoveExtra(ExtraStartAction);
+                Intent?.RemoveExtra(global::Android.Provider.Browser.ExtraCreateNewTab);
             }
             catch
             {

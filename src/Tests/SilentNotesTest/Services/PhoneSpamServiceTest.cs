@@ -213,5 +213,166 @@ namespace AnoteTest.Services
                     Directory.Delete(tempDir, true);
             }
         }
+
+        [TestMethod]
+        public void NormalizeSourceAndMergeLookupCandidates_DeduplicateRepeatedSources()
+        {
+            Assert.AreEqual(
+                "callerid.mbagc.ru, whocalls.ru, voprosoff.net",
+                PhoneSpamEntryModel.NormalizeSource(
+                    "callerid.mbagc.ru, whocalls.ru, voprosoff.net, callerid.mbagc.ru, voprosoff.net, whocalls.ru"));
+
+            var existing = new PhoneSpamEntryModel
+            {
+                Number = "79112544515",
+                Rating = PhoneSpamRating.Negative,
+                PositiveCount = 4,
+                NegativeCount = 1,
+                Category = "Мошенники",
+                Source = "callerid.mbagc.ru, whocalls.ru, voprosoff.net, callerid.mbagc.ru",
+            };
+            StringAssert.Contains(existing.SummaryText, "[callerid.mbagc.ru, whocalls.ru, voprosoff.net]");
+            Assert.IsFalse(existing.IsSpam);
+
+            // Repeated merges feeding merged back as local must never duplicate sources
+            var online = new[]
+            {
+                new PhoneSpamEntryModel
+                {
+                    Number = "79112544515",
+                    Rating = PhoneSpamRating.Positive,
+                    PositiveCount = 4,
+                    NegativeCount = 1,
+                    Operator = "МТС",
+                    Region = "СПб и Лен.обл., Россия",
+                    Source = "callerid.mbagc.ru",
+                },
+                new PhoneSpamEntryModel
+                {
+                    Number = "79112544515",
+                    Rating = PhoneSpamRating.Negative,
+                    NegativeCount = 1,
+                    Category = "Мошенники",
+                    Source = "whocalls.ru",
+                },
+                new PhoneSpamEntryModel
+                {
+                    Number = "79112544515",
+                    Rating = PhoneSpamRating.Neutral,
+                    Source = "voprosoff.net",
+                },
+            };
+
+            PhoneSpamEntryModel merged1 = PhoneSpamService.MergeLookupCandidates("79112544515", existing, online);
+            PhoneSpamEntryModel merged2 = PhoneSpamService.MergeLookupCandidates("79112544515", merged1, online);
+            PhoneSpamEntryModel merged3 = PhoneSpamService.MergeLookupCandidates("79112544515", merged2, online);
+
+            Assert.AreEqual("callerid.mbagc.ru, whocalls.ru, voprosoff.net", merged1.Source);
+            Assert.AreEqual("callerid.mbagc.ru, whocalls.ru, voprosoff.net", merged2.Source);
+            Assert.AreEqual("callerid.mbagc.ru, whocalls.ru, voprosoff.net", merged3.Source);
+            Assert.AreEqual(PhoneSpamRating.Positive, merged3.Rating);
+            Assert.IsFalse(merged3.IsSpam);
+            Assert.AreNotEqual("Мошенники", merged3.Category);
+        }
+
+        [TestMethod]
+        public void PersistedEntries_DeduplicateSourcesOnLoadAndUpsert()
+        {
+            var (service, _, _, tempDir) = CreateService();
+            try
+            {
+                service.UpsertSpamEntry(new PhoneSpamEntryModel
+                {
+                    Number = "79112544515",
+                    Rating = PhoneSpamRating.Positive,
+                    PositiveCount = 4,
+                    NegativeCount = 1,
+                    Source = "callerid.mbagc.ru, whocalls.ru, callerid.mbagc.ru, voprosoff.net, whocalls.ru",
+                });
+
+                var reloaded = new PhoneSpamService(new Mock<ISettingsService>().Object, tempDir);
+                PhoneSpamEntryModel loaded = reloaded.LookupLocal("79112544515");
+                Assert.IsNotNull(loaded);
+                Assert.AreEqual("callerid.mbagc.ru, whocalls.ru, voprosoff.net", loaded.Source);
+            }
+            finally
+            {
+                if (Directory.Exists(tempDir))
+                    Directory.Delete(tempDir, true);
+            }
+        }
+
+        [TestMethod]
+        public void MergeLookupCandidates_FreshOnlineNeutralOverridesStaleLocalNegative()
+        {
+            var staleLocal = new PhoneSpamEntryModel
+            {
+                Number = "79001112233",
+                Rating = PhoneSpamRating.Negative,
+                Category = "Мошенники",
+                Source = "whocalls.ru",
+            };
+            var freshOnline = new[]
+            {
+                new PhoneSpamEntryModel
+                {
+                    Number = "79001112233",
+                    Rating = PhoneSpamRating.Neutral,
+                    Operator = "МегаФон",
+                    Source = "callerid.mbagc.ru",
+                },
+            };
+
+            PhoneSpamEntryModel merged = PhoneSpamService.MergeLookupCandidates("79001112233", staleLocal, freshOnline);
+            Assert.AreEqual(PhoneSpamRating.Neutral, merged.Rating);
+            Assert.IsFalse(merged.IsSpam);
+            Assert.AreEqual("callerid.mbagc.ru, whocalls.ru", merged.Source);
+        }
+
+        [TestMethod]
+        public void ParsersAndCategoryChecks_AvoidFalsePositiveScamLabels()
+        {
+            // voprosoff: 0x labels must not trigger Negative/scam
+            Assert.IsNull(PhoneSpamService.ParseVoprosoffHtml("0x мошенники/обман 0x отрицательный 0x положительный", "79112544515"));
+
+            PhoneSpamEntryModel voprosoffPos = PhoneSpamService.ParseVoprosoffHtml("1x отрицательный 4x положительный", "79112544515");
+            Assert.IsNotNull(voprosoffPos);
+            Assert.AreEqual(PhoneSpamRating.Positive, voprosoffPos.Rating);
+            Assert.IsFalse(voprosoffPos.IsSpam);
+
+            PhoneSpamEntryModel voprosoffTie = PhoneSpamService.ParseVoprosoffHtml("1x отрицательный 1x положительный", "79112544515");
+            Assert.IsNotNull(voprosoffTie);
+            Assert.AreEqual(PhoneSpamRating.Neutral, voprosoffTie.Rating);
+            Assert.IsFalse(voprosoffTie.IsSpam);
+
+            PhoneSpamEntryModel voprosoffNeg = PhoneSpamService.ParseVoprosoffHtml("3x мошенники/обман 3x отрицательный 0x положительный", "79112544515");
+            Assert.IsNotNull(voprosoffNeg);
+            Assert.AreEqual(PhoneSpamRating.Negative, voprosoffNeg.Rating);
+            Assert.IsTrue(voprosoffNeg.IsSpam);
+            Assert.AreEqual("мошенники/обман", voprosoffNeg.Category);
+
+            // zvonili.com: navigation/dropdown text must not flag clean numbers
+            Assert.IsNull(PhoneSpamService.ParseZvoniliComHtml(
+                "<select><option>Мошенники</option><option>Реклама</option></select>",
+                "79112544515"));
+
+            PhoneSpamEntryModel zvoniliVerdict = PhoneSpamService.ParseZvoniliComHtml(
+                "<span class=\"call-verdict\">Мошенники</span>",
+                "79112544515");
+            Assert.IsNotNull(zvoniliVerdict);
+            Assert.AreEqual(PhoneSpamRating.Negative, zvoniliVerdict.Rating);
+            Assert.AreEqual("Мошенники", zvoniliVerdict.Category);
+
+            // Category checks
+            Assert.IsFalse(PhoneSpamService.IsSpamCategoryText("Полезный звонок"));
+            Assert.IsFalse(PhoneSpamService.IsSpamCategoryText("Финансовые услуги"));
+            Assert.IsTrue(PhoneSpamService.IsSpamCategoryText("Мошенничество"));
+            Assert.IsTrue(PhoneSpamService.IsSpamCategoryText("Сбор задолженностей"));
+            Assert.IsTrue(PhoneSpamService.IsSpamCategoryText("Спам"));
+
+            Assert.AreEqual(string.Empty, PhoneSpamService.MapMbagcCategoryId(0));
+            Assert.AreEqual(string.Empty, PhoneSpamService.MapMbagcCategoryId(999));
+            Assert.AreEqual("Мошенничество", PhoneSpamService.MapMbagcCategoryId(10));
+        }
     }
 }

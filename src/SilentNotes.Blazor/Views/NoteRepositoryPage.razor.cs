@@ -580,7 +580,7 @@ namespace SilentNotes.Views
 				_clockViewModel ??= new ClockViewModel(ClockService, LanguageService, FeedbackService, _noteRepositoryModel, RepositoryStorageService, CompassService, AbroBrowserService);
 				break;
 			case 7:
-				_smsViewModel ??= new SmsViewModel(SmsService, LanguageService, FeedbackService);
+				_smsViewModel ??= new SmsViewModel(SmsService, LanguageService, FeedbackService, _noteRepositoryModel, DevicePhoneService);
 				break;
 			case 8:
 				_qrViewModel ??= new QrViewModel(

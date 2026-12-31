@@ -186,6 +186,92 @@ namespace AnoteTest.Services
             Assert.AreEqual("secret-pass", loaded.ManualBackupPassword);
         }
 
+        [TestMethod]
+        public void LoadSettingsKeepsOtherSettingsWhenSecretDecryptionFails()
+        {
+            SettingsModel storedSettings = new SettingsModel
+            {
+                DefaultNoteColorHex = "#000000",
+                BookySyncEnabled = true,
+                BookySyncUrl = "https://example.com/webdav/",
+                BookySyncUsername = "alice",
+                SerializeableBookySyncPassword = "broken-ciphertext",
+                FileWebdavUrl = "https://example.com/files/",
+                SerializeableFileWebdavPassword = "good-ciphertext",
+            };
+            XDocument xml = XmlUtils.SerializeToXmlDocument(storedSettings);
+            Mock<IXmlFileService> fileService = new Mock<IXmlFileService>();
+            fileService
+                .Setup(m => m.TryLoad(It.IsAny<string>(), out xml))
+                .Returns(true);
+            Mock<IDataProtectionService> protection = new Mock<IDataProtectionService>();
+            protection
+                .Setup(m => m.Unprotect("broken-ciphertext"))
+                .Throws(new System.Exception("Keystore unavailable"));
+            protection
+                .Setup(m => m.Unprotect("good-ciphertext"))
+                .Returns(Encoding.UTF8.GetBytes("file-pass"));
+
+            SettingsServiceBase service = new TestableService(fileService.Object, protection.Object);
+            SettingsModel loaded = service.LoadSettingsOrDefault();
+
+            Assert.IsNotNull(loaded);
+            Assert.AreEqual("#000000", loaded.DefaultNoteColorHex);
+            Assert.IsTrue(loaded.BookySyncEnabled);
+            Assert.AreEqual("https://example.com/webdav/", loaded.BookySyncUrl);
+            Assert.AreEqual("alice", loaded.BookySyncUsername);
+            Assert.IsNull(loaded.BookySyncPassword);
+            Assert.AreEqual("file-pass", loaded.FileWebdavPassword);
+            fileService.Verify(m => m.TrySerializeAndSave(It.IsAny<string>(), It.IsAny<SettingsModel>()), Times.Never);
+        }
+
+        [TestMethod]
+        public void LoadSettingsDoesNotOverwriteExistingFileWhenTryLoadFails()
+        {
+            string tempDir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "anote_settings_test_" + System.Guid.NewGuid().ToString("N"));
+            System.IO.Directory.CreateDirectory(tempDir);
+            try
+            {
+                string settingsPath = System.IO.Path.Combine(tempDir, SettingsModel.UserSettingsFileName);
+                System.IO.File.WriteAllText(settingsPath, "<broken/>");
+
+                XDocument xml = null;
+                Mock<IXmlFileService> fileService = new Mock<IXmlFileService>();
+                fileService
+                    .Setup(m => m.TryLoad(settingsPath, out xml))
+                    .Returns(false);
+                Mock<IDataProtectionService> protection = new Mock<IDataProtectionService>();
+
+                SettingsServiceBase service = new DirectoryTestableService(tempDir, fileService.Object, protection.Object);
+                SettingsModel loaded = service.LoadSettingsOrDefault();
+
+                Assert.IsNotNull(loaded);
+                fileService.Verify(m => m.TrySerializeAndSave(It.IsAny<string>(), It.IsAny<object>()), Times.Never);
+                fileService.Verify(m => m.TrySerializeAndSave(It.IsAny<string>(), It.IsAny<SettingsModel>()), Times.Never);
+            }
+            finally
+            {
+                if (System.IO.Directory.Exists(tempDir))
+                    System.IO.Directory.Delete(tempDir, recursive: true);
+            }
+        }
+
+        private class DirectoryTestableService : SettingsServiceBase
+        {
+            private readonly string _directoryPath;
+
+            public DirectoryTestableService(string directoryPath, IXmlFileService xmlFileService, IDataProtectionService dataProtectionService)
+                : base(xmlFileService, dataProtectionService)
+            {
+                _directoryPath = directoryPath;
+            }
+
+            protected override string GetDirectoryPath()
+            {
+                return _directoryPath;
+            }
+        }
+
         /// <summary>
         /// Make abstract class testable
         /// </summary>

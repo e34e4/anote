@@ -99,6 +99,7 @@ namespace SilentNotes.Services
                 return;
 
             entry.Number = canonical;
+            entry.Source = PhoneSpamEntryModel.NormalizeSource(entry.Source);
             entry.UpdatedAtUtc = DateTime.UtcNow;
 
             EnsureLoaded();
@@ -203,9 +204,11 @@ namespace SilentNotes.Services
                 if (pos == 0 && neg == 0 && neu == 0 && string.IsNullOrWhiteSpace(cat) && string.IsNullOrWhiteSpace(title))
                     return null;
 
-                PhoneSpamRating rating = ratingRaw == 2 || neg > pos
+                PhoneSpamRating rating = neg > pos
                     ? PhoneSpamRating.Negative
-                    : (pos > neg ? PhoneSpamRating.Positive : PhoneSpamRating.Neutral);
+                    : (pos > neg
+                        ? PhoneSpamRating.Positive
+                        : (ratingRaw == 2 ? PhoneSpamRating.Negative : (ratingRaw == 1 ? PhoneSpamRating.Positive : PhoneSpamRating.Neutral)));
 
                 return new PhoneSpamEntryModel
                 {
@@ -350,35 +353,44 @@ namespace SilentNotes.Services
             try
             {
                 string html = await _httpClient.GetStringAsync($"https://voprosoff.net/kto-zvonil/{canonical}");
-                if (string.IsNullOrWhiteSpace(html))
-                    return null;
-
-                Match negMatch = Regex.Match(html, @"(\d+)x\s*отрицательн", RegexOptions.IgnoreCase);
-                Match posMatch = Regex.Match(html, @"(\d+)x\s*положительн", RegexOptions.IgnoreCase);
-                Match catMatch = Regex.Match(html, @"\d+x\s*(мошенники/обман|реклама/предложение услуг|коллекторы|опрос|спам|хулиганы)", RegexOptions.IgnoreCase);
-
-                int neg = negMatch.Success && int.TryParse(negMatch.Groups[1].Value, out int n) ? n : 0;
-                int pos = posMatch.Success && int.TryParse(posMatch.Groups[1].Value, out int p) ? p : 0;
-                string cat = catMatch.Success ? catMatch.Groups[1].Value : string.Empty;
-
-                if (neg == 0 && pos == 0 && string.IsNullOrEmpty(cat))
-                    return null;
-
-                return new PhoneSpamEntryModel
-                {
-                    Number = canonical,
-                    Rating = neg >= pos ? PhoneSpamRating.Negative : PhoneSpamRating.Positive,
-                    NegativeCount = neg,
-                    PositiveCount = pos,
-                    Category = cat,
-                    Source = "voprosoff.net",
-                    UpdatedAtUtc = DateTime.UtcNow,
-                };
+                return ParseVoprosoffHtml(html, canonical);
             }
             catch (Exception)
             {
                 return null;
             }
+        }
+
+        internal static PhoneSpamEntryModel ParseVoprosoffHtml(string html, string canonical)
+        {
+            if (string.IsNullOrWhiteSpace(html))
+                return null;
+
+            Match negMatch = Regex.Match(html, @"(\d+)x\s*отрицательн", RegexOptions.IgnoreCase);
+            Match posMatch = Regex.Match(html, @"(\d+)x\s*положительн", RegexOptions.IgnoreCase);
+            Match catMatch = Regex.Match(html, @"([1-9]\d*)x\s*(мошенники/обман|реклама/предложение услуг|коллекторы|опрос|спам|хулиганы)", RegexOptions.IgnoreCase);
+
+            int neg = negMatch.Success && int.TryParse(negMatch.Groups[1].Value, out int n) ? n : 0;
+            int pos = posMatch.Success && int.TryParse(posMatch.Groups[1].Value, out int p) ? p : 0;
+            string cat = catMatch.Success ? catMatch.Groups[2].Value : string.Empty;
+
+            if (neg == 0 && pos == 0 && string.IsNullOrEmpty(cat))
+                return null;
+
+            PhoneSpamRating rating = neg > pos
+                ? PhoneSpamRating.Negative
+                : (pos > neg ? PhoneSpamRating.Positive : PhoneSpamRating.Neutral);
+
+            return new PhoneSpamEntryModel
+            {
+                Number = canonical,
+                Rating = rating,
+                NegativeCount = neg,
+                PositiveCount = pos,
+                Category = cat,
+                Source = "voprosoff.net",
+                UpdatedAtUtc = DateTime.UtcNow,
+            };
         }
 
         private async Task<PhoneSpamEntryModel> QueryZvoniliComAsync(string canonical)
@@ -389,28 +401,38 @@ namespace SilentNotes.Services
                     ? "8" + canonical.Substring(1)
                     : canonical;
                 string html = await _httpClient.GetStringAsync($"https://zvonili.com/phone/{eightDigits}");
-                if (string.IsNullOrWhiteSpace(html))
-                    return null;
-
-                Match catMatch = Regex.Match(html, @"(Мошенники|Реклама|Коллекторы|Спам|Опрос|Финансовые услуги|Нежелательный звонок)", RegexOptions.IgnoreCase);
-                if (!catMatch.Success)
-                    return null;
-
-                string cat = catMatch.Groups[1].Value;
-                return new PhoneSpamEntryModel
-                {
-                    Number = canonical,
-                    Rating = PhoneSpamRating.Negative,
-                    NegativeCount = 1,
-                    Category = cat,
-                    Source = "zvonili.com",
-                    UpdatedAtUtc = DateTime.UtcNow,
-                };
+                return ParseZvoniliComHtml(html, canonical);
             }
             catch (Exception)
             {
                 return null;
             }
+        }
+
+        internal static PhoneSpamEntryModel ParseZvoniliComHtml(string html, string canonical)
+        {
+            if (string.IsNullOrWhiteSpace(html))
+                return null;
+
+            // Only match an explicit review-type/rating element rather than scanning site navigation or forms.
+            Match catMatch = Regex.Match(
+                html,
+                @"<(?:span|div|strong|b|p)[^>]*class=""[^""]*(?:type|category|verdict|rating|status)[^""]*""[^>]*>\s*(Мошенники|Реклама|Коллекторы|Спам|Опрос|Финансовые услуги|Нежелательный звонок)\s*</",
+                RegexOptions.IgnoreCase);
+            if (!catMatch.Success)
+                return null;
+
+            string cat = WebUtility.HtmlDecode(catMatch.Groups[1].Value).Trim();
+            bool isSpam = IsSpamCategoryText(cat);
+            return new PhoneSpamEntryModel
+            {
+                Number = canonical,
+                Rating = isSpam ? PhoneSpamRating.Negative : PhoneSpamRating.Neutral,
+                NegativeCount = isSpam ? 1 : 0,
+                Category = cat,
+                Source = "zvonili.com",
+                UpdatedAtUtc = DateTime.UtcNow,
+            };
         }
 
         private async Task<PhoneSpamEntryModel> QueryCallFilterAppAsync(string canonical)
@@ -426,15 +448,21 @@ namespace SilentNotes.Services
                 string cat = root.TryGetProperty("category", out JsonElement cEl) ? cEl.GetString() : string.Empty;
                 string title = root.TryGetProperty("title", out JsonElement tEl) ? tEl.GetString() : string.Empty;
                 int neg = root.TryGetProperty("negative", out JsonElement nEl) ? nEl.GetInt32() : 0;
+                int pos = root.TryGetProperty("positive", out JsonElement pEl) ? pEl.GetInt32() : 0;
 
-                if (string.IsNullOrEmpty(cat) && string.IsNullOrEmpty(title) && neg == 0)
+                if (string.IsNullOrEmpty(cat) && string.IsNullOrEmpty(title) && neg == 0 && pos == 0)
                     return null;
+
+                PhoneSpamRating rating = neg > pos
+                    ? PhoneSpamRating.Negative
+                    : (pos > neg ? PhoneSpamRating.Positive : (IsSpamCategoryText(cat) ? PhoneSpamRating.Negative : PhoneSpamRating.Neutral));
 
                 return new PhoneSpamEntryModel
                 {
                     Number = canonical,
-                    Rating = neg > 0 || IsSpamCategoryText(cat) ? PhoneSpamRating.Negative : PhoneSpamRating.Neutral,
+                    Rating = rating,
                     NegativeCount = neg,
+                    PositiveCount = pos,
                     Category = cat ?? string.Empty,
                     Title = title ?? string.Empty,
                     Source = "callfilter.app",

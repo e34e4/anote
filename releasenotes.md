@@ -2,6 +2,17 @@
 
 Collected from [GitHub Releases](https://github.com/e34e4/anote/releases).
 
+## Version 1.3.145 (v1.3.145)
+
+Date: 2026-12-31
+
+• SMS: searchable dropdown in the "To" field for new messages using internal contacts and call history (deduplicated, with contact precedence). Added URL and phone number extraction with quick copy chips in SMS messages.
+• Telegram: optional background check scheduling on Android.
+• Phone: spam database query and entry updates, plus minor Phone tab polish.
+• General: updates to Process Text handling, Abro browser page, daily note helper, and settings persistence.
+
+---
+
 ## Version 1.3.144 (v1.3.144)
 
 Date: 2026-12-18

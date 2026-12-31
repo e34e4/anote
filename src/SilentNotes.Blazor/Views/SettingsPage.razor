@@ -651,6 +651,18 @@
 					<MudSwitch Class="mt-2" @bind-Value="@ViewModel.BackgroundSyncSecondaryStores"
 						Label="@LanguageService["sync_secondary_background"]" Color="Color.Tertiary" UnCheckedColor="@GetSwitchUncheckedColor()" />
 					<MudText Typo="Typo.caption" Class="mud-text-secondary">@LanguageService["sync_secondary_background_desc"]</MudText>
+					<MudSelect T="int" Class="mt-3" id="TelegramBackgroundCheckIntervalMinutes"
+						Label="@LanguageService["telegram_background_check_interval"]"
+						@bind-Value="ViewModel.TelegramBackgroundCheckIntervalMinutes"
+						Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true">
+						<MudSelectItem T="int" Value="0">@LanguageService["telegram_background_check_off"]</MudSelectItem>
+						<MudSelectItem T="int" Value="15">@LanguageService["telegram_background_check_15m"]</MudSelectItem>
+						<MudSelectItem T="int" Value="30">@LanguageService["telegram_background_check_30m"]</MudSelectItem>
+						<MudSelectItem T="int" Value="60">@LanguageService["telegram_background_check_1h"]</MudSelectItem>
+						<MudSelectItem T="int" Value="120">@LanguageService["telegram_background_check_2h"]</MudSelectItem>
+						<MudSelectItem T="int" Value="360">@LanguageService["telegram_background_check_6h"]</MudSelectItem>
+					</MudSelect>
+					<MudText Typo="Typo.caption" Class="mud-text-secondary">@LanguageService["telegram_background_check_interval_desc"]</MudText>
 				</div>
 
 				@* Online storage *@

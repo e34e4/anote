@@ -259,7 +259,7 @@
 		display: flex;
 		flex-wrap: wrap;
 		gap: 4px;
-		margin-top: 6px;
+		margin-top: 3px;
 	}
 	.tg-msg-actions .tg-format-btn {
 		font-size: 0.68rem;
@@ -268,7 +268,7 @@
 	.tg-reaction-count {
 		font-size: 0.7rem;
 		color: #94a3b8;
-		margin-top: 4px;
+		margin-top: 2px;
 	}
 	.tg-reaction-count.mine {
 		color: #86efac;
@@ -288,6 +288,8 @@
 		border-radius: 14px;
 		background-color: #1c1c1c;
 		word-break: break-word;
+	}
+	.tg-msg-text {
 		white-space: pre-wrap;
 	}
 	.tg-bubble.in {
@@ -390,7 +392,7 @@
 	.tg-time {
 		font-size: 0.68rem;
 		color: #9e9e9e;
-		margin-top: 3px;
+		margin-top: 2px;
 		text-align: right;
 	}
 	.tg-bot-row {
@@ -690,7 +692,7 @@
 						}
 						@if (!string.IsNullOrEmpty(msg.FormattedText))
 						{
-							<span>@((MarkupString)msg.FormattedText)</span>
+							<span class="tg-msg-text">@((MarkupString)msg.FormattedText)</span>
 						}
 						@if (msg.HasMedia && msg.MediaKind != TelegramMediaKinds.Sticker && msg.MediaKind != TelegramMediaKinds.None)
 						{

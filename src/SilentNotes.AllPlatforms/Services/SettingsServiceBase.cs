@@ -19,6 +19,8 @@ namespace SilentNotes.Services
     /// </summary>
     public abstract class SettingsServiceBase : ISettingsService
     {
+        private static readonly object FileLock = new object();
+
         /// <summary>Gets the injected dependency to an xml file service.</summary>
         protected readonly IXmlFileService _xmlFileService;
 
@@ -40,70 +42,98 @@ namespace SilentNotes.Services
         public SettingsModel LoadSettingsOrDefault()
         {
             if (_cachedSettings != null)
-                return _cachedSettings; // Take it form cache if available
+                return _cachedSettings; // Take it from cache if available
 
-            SettingsModel result = null;
-            bool modelWasUpdated = false;
-            try
+            lock (FileLock)
             {
+                if (_cachedSettings != null)
+                    return _cachedSettings;
+
+                SettingsModel result = null;
+                bool modelWasUpdated = false;
+                bool loadFailedWithExistingFile = false;
                 string xmlFilePath = Path.Combine(GetDirectoryPath(), SettingsModel.UserSettingsFileName);
-                if (_xmlFileService.TryLoad(xmlFilePath, out XDocument xml))
+                bool fileExists = File.Exists(xmlFilePath) || File.Exists(xmlFilePath + ".ready");
+
+                try
                 {
-                    modelWasUpdated = UpdateSettings(xml);
-                    result = XmlUtils.DeserializeFromXmlDocument<SettingsModel>(xml);
-                    AfterLoading(result);
+                    if (_xmlFileService.TryLoad(xmlFilePath, out XDocument xml))
+                    {
+                        modelWasUpdated = UpdateSettings(xml);
+                        result = XmlUtils.DeserializeFromXmlDocument<SettingsModel>(xml);
+                        AfterLoading(result);
+                    }
+                    else if (fileExists)
+                    {
+                        loadFailedWithExistingFile = true;
+                        AnoteFileLog.Warn("Settings", "Could not load existing settings file; refusing to overwrite it with defaults.");
+                    }
                 }
-            }
-            catch (Exception)
-            {
-                result = null;
-            }
+                catch (Exception ex)
+                {
+                    result = null;
+                    modelWasUpdated = false;
+                    loadFailedWithExistingFile = fileExists;
+                    AnoteFileLog.Error("Settings", "Failed to read or deserialize settings file; refusing to overwrite it with defaults", ex);
+                }
 
-            // Create default settings if result is still null
-            if (result == null)
-            {
-                result = new SettingsModel();
-                modelWasUpdated = true;
-            }
+                // Create default settings if result is still null
+                if (result == null)
+                {
+                    result = new SettingsModel();
+                    if (!loadFailedWithExistingFile)
+                        modelWasUpdated = true;
+                }
 
-            // Automatically save settings if they where modified by an update
-            if (modelWasUpdated)
-                TrySaveSettingsToLocalDevice(result);
-            _cachedSettings = result;
-            return _cachedSettings;
+                // Only persist defaults on a fresh install or when a revision migration succeeded.
+                // Never clobber an existing settings file after a transient read or decryption error.
+                if (modelWasUpdated)
+                    TrySaveSettingsToLocalDevice(result);
+
+                if (!loadFailedWithExistingFile)
+                    _cachedSettings = result;
+                return result;
+            }
         }
 
         /// <inheritdoc/>
         public bool TrySaveSettingsToLocalDevice(SettingsModel model)
         {
-            try
+            lock (FileLock)
             {
-                BeforeSaving(model);
-                string xmlFilePath = Path.Combine(GetDirectoryPath(), SettingsModel.UserSettingsFileName);
-                bool success = _xmlFileService.TrySerializeAndSave(xmlFilePath, model);
-                if (success)
-                    _cachedSettings = model;
-                return success;
-            }
-            catch (Exception)
-            {
-                return false;
+                try
+                {
+                    BeforeSaving(model);
+                    string xmlFilePath = Path.Combine(GetDirectoryPath(), SettingsModel.UserSettingsFileName);
+                    bool success = _xmlFileService.TrySerializeAndSave(xmlFilePath, model);
+                    if (success)
+                        _cachedSettings = model;
+                    return success;
+                }
+                catch (Exception ex)
+                {
+                    AnoteFileLog.Warn("Settings", "Failed to save settings file", ex);
+                    return false;
+                }
             }
         }
 
         /// <inheritdoc/>
         public byte[] TryReadSettingsFile()
         {
-            try
+            lock (FileLock)
             {
-                string xmlFilePath = Path.Combine(GetDirectoryPath(), SettingsModel.UserSettingsFileName);
-                if (!File.Exists(xmlFilePath))
+                try
+                {
+                    string xmlFilePath = Path.Combine(GetDirectoryPath(), SettingsModel.UserSettingsFileName);
+                    if (!File.Exists(xmlFilePath))
+                        return null;
+                    return File.ReadAllBytes(xmlFilePath);
+                }
+                catch (Exception)
+                {
                     return null;
-                return File.ReadAllBytes(xmlFilePath);
-            }
-            catch (Exception)
-            {
-                return null;
+                }
             }
         }
 
@@ -113,18 +143,21 @@ namespace SilentNotes.Services
             if (content == null || content.Length == 0)
                 return false;
 
-            try
+            lock (FileLock)
             {
-                string xmlFilePath = Path.Combine(GetDirectoryPath(), SettingsModel.UserSettingsFileName);
-                new AtomicFileWriter { MinValidFileSize = 16 }.Write(
-                    xmlFilePath,
-                    stream => stream.Write(content, 0, content.Length));
-                _cachedSettings = null;
-                return true;
-            }
-            catch (Exception)
-            {
-                return false;
+                try
+                {
+                    string xmlFilePath = Path.Combine(GetDirectoryPath(), SettingsModel.UserSettingsFileName);
+                    new AtomicFileWriter { MinValidFileSize = 16 }.Write(
+                        xmlFilePath,
+                        stream => stream.Write(content, 0, content.Length));
+                    _cachedSettings = null;
+                    return true;
+                }
+                catch (Exception)
+                {
+                    return false;
+                }
             }
         }
 
@@ -278,15 +311,15 @@ namespace SilentNotes.Services
         /// <param name="settings">The settings model which was loaded.</param>
         protected virtual void AfterLoading(SettingsModel settings)
         {
-            settings.Credentials?.DecryptAfterDeserialization(DecryptProperty);
+            settings.Credentials?.DecryptAfterDeserialization(cipher => TryDecryptProperty(cipher, "Credentials"));
             if (!string.IsNullOrEmpty(settings.SerializeableBookySyncPassword))
-                settings.BookySyncPassword = DecryptProperty(settings.SerializeableBookySyncPassword);
+                settings.BookySyncPassword = TryDecryptProperty(settings.SerializeableBookySyncPassword, nameof(settings.BookySyncPassword));
             if (!string.IsNullOrEmpty(settings.SerializeableFileWebdavPassword))
-                settings.FileWebdavPassword = DecryptProperty(settings.SerializeableFileWebdavPassword);
+                settings.FileWebdavPassword = TryDecryptProperty(settings.SerializeableFileWebdavPassword, nameof(settings.FileWebdavPassword));
             if (!string.IsNullOrEmpty(settings.SerializeableSocks5Password))
-                settings.Socks5Password = DecryptProperty(settings.SerializeableSocks5Password);
+                settings.Socks5Password = TryDecryptProperty(settings.SerializeableSocks5Password, nameof(settings.Socks5Password));
             if (!string.IsNullOrEmpty(settings.SerializeableManualBackupPassword))
-                settings.ManualBackupPassword = DecryptProperty(settings.SerializeableManualBackupPassword);
+                settings.ManualBackupPassword = TryDecryptProperty(settings.SerializeableManualBackupPassword, nameof(settings.ManualBackupPassword));
             if (settings.CloudFileLocations != null)
             {
                 foreach (CloudFileLocationModel location in settings.CloudFileLocations)
@@ -294,8 +327,8 @@ namespace SilentNotes.Services
                     if (location == null)
                         continue;
                     if (!string.IsNullOrEmpty(location.SerializeablePassword))
-                        location.Password = DecryptProperty(location.SerializeablePassword);
-                    location.CloudCredentials?.DecryptAfterDeserialization(DecryptProperty);
+                        location.Password = TryDecryptProperty(location.SerializeablePassword, "CloudFileLocation.Password");
+                    location.CloudCredentials?.DecryptAfterDeserialization(cipher => TryDecryptProperty(cipher, "CloudFileLocation.CloudCredentials"));
                 }
             }
 
@@ -308,9 +341,21 @@ namespace SilentNotes.Services
             return (plainText == null) ? null : _dataProtectionService.Protect(Encoding.UTF8.GetBytes(plainText));
         }
 
-        private string DecryptProperty(string cipherText)
+        private string TryDecryptProperty(string cipherText, string fieldName)
         {
-            return (cipherText == null) ? null : Encoding.UTF8.GetString(_dataProtectionService.Unprotect(cipherText));
+            if (cipherText == null)
+                return null;
+
+            try
+            {
+                byte[] plainBytes = _dataProtectionService.Unprotect(cipherText);
+                return plainBytes == null ? null : Encoding.UTF8.GetString(plainBytes);
+            }
+            catch (Exception ex)
+            {
+                AnoteFileLog.Warn("Settings", "Could not decrypt setting '" + fieldName + "'; keeping remaining settings intact", ex);
+                return null;
+            }
         }
     }
 }
