@@ -23,6 +23,9 @@ namespace SilentNotes.Workers
     {
         public const string HtmlFileName = "_f.html";
         public const string SidecarFileName = "_f.bookmarks.json";
+        public const string EditorHost = "appassets.androidplatform.net";
+        public const string EditorPath = "/abro/bookmarks/_f.html";
+        public const string EditorUrl = "https://" + EditorHost + EditorPath;
 
         private static readonly JsonSerializerOptions JsonOptions = new JsonSerializerOptions
         {
@@ -216,11 +219,40 @@ namespace SilentNotes.Workers
             return JsonSerializer.Serialize(payload, JsonOptions);
         }
 
+        /// <summary>
+        /// Builds the bookmark editor HTML directly from the current store.
+        /// </summary>
+        public static string BuildHtmlDocument(AbroBookmarkStoreModel store)
+        {
+            store ??= new AbroBookmarkStoreModel();
+            return BuildHtml(BuildPortableJson(store));
+        }
+
+        /// <summary>
+        /// Checks whether the URL is the exact app-controlled bookmark editor document.
+        /// </summary>
+        public static bool IsEditorUrl(string url)
+        {
+            if (string.IsNullOrWhiteSpace(url))
+                return false;
+            if (!Uri.TryCreate(url, UriKind.Absolute, out Uri uri))
+                return false;
+
+            return string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(uri.Host, EditorHost, StringComparison.OrdinalIgnoreCase)
+                && uri.IsDefaultPort
+                && string.IsNullOrEmpty(uri.UserInfo)
+                && string.IsNullOrEmpty(uri.Query)
+                && string.IsNullOrEmpty(uri.Fragment)
+                && string.Equals(uri.AbsolutePath, EditorPath, StringComparison.Ordinal);
+        }
+
         private static string BuildHtml(string sidecarJson)
         {
             string escapedJson = sidecarJson
                 .Replace("\\", "\\\\", StringComparison.Ordinal)
                 .Replace("`", "\\`", StringComparison.Ordinal)
+                .Replace("${", "\\${", StringComparison.Ordinal)
                 .Replace("</", "<\\/", StringComparison.Ordinal);
 
             return """
@@ -691,13 +723,13 @@ function renderBookmarks(items) {
     const faviconUrl = getFaviconUrl(bm.url);
     const groupColor = bm.group && groups[bm.group] ? groups[bm.group] : '';
     const selected = bm.url === editingBookmarkUrl ? 'true' : 'false';
-    const safeUrl = String(bm.url || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+    const urlScript = escapeHtml(JSON.stringify(String(bm.url || '')));
     return '<div class="bookmark" data-group="' + escapeHtml(bm.group || '') + '" style="--group-color-variable:' + escapeHtml(groupColor) + '">'
       + '<div class="bookmark-icon"><img src="' + faviconUrl + '" alt=""></div>'
       + '<a class="bookmark-link" href="' + escapeHtml(bm.url) + '" target="_blank" rel="noopener noreferrer"'
-      + ' onclick="return handleBookmarkClick(event, \'' + safeUrl + '\')">' + escapeHtml(bm.name) + '</a>'
+      + ' onclick="return handleBookmarkClick(event, ' + urlScript + ')">' + escapeHtml(bm.name) + '</a>'
       + '<button type="button" class="bookmark-check" aria-checked="' + selected + '"'
-      + ' aria-label="Select bookmark" onclick="event.stopPropagation(); toggleBookmarkCheck(\'' + safeUrl + '\', this)"></button>'
+      + ' aria-label="Select bookmark" onclick="event.stopPropagation(); toggleBookmarkCheck(' + urlScript + ', this)"></button>'
       + '</div>';
   }).join('');
 

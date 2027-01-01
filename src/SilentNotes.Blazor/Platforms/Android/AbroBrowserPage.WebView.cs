@@ -54,9 +54,9 @@ namespace SilentNotes.Platforms
             awv.Settings.SetSupportZoom(true);
             awv.Settings.MixedContentMode = MixedContentHandling.CompatibilityMode;
             awv.Settings.CacheMode = CacheModes.Default;
-            // Local Abro pages (bookmarks _f.html) need file access; remote pages stay sandboxed via intercept.
-            awv.Settings.AllowFileAccess = true;
-            awv.Settings.AllowContentAccess = true;
+            // The privileged bookmarks tab only loads its internal document.
+            awv.Settings.AllowFileAccess = !tab.IsBookmarks;
+            awv.Settings.AllowContentAccess = !tab.IsBookmarks;
             awv.Settings.MediaPlaybackRequiresUserGesture = true;
             try
             {
@@ -99,7 +99,8 @@ namespace SilentNotes.Platforms
             {
                 awv.Settings.SetSupportMultipleWindows(true);
                 awv.Settings.JavaScriptCanOpenWindowsAutomatically = true;
-                awv.AddJavascriptInterface(new AbroBookmarkJsBridge(this), "AbroBm");
+                if (tab.IsBookmarks)
+                    awv.AddJavascriptInterface(new AbroBookmarkJsBridge(this), "AbroBm");
             }
             catch
             {
@@ -217,6 +218,8 @@ namespace SilentNotes.Platforms
             public string Title { get; set; }
 
             public bool Loaded { get; set; }
+
+            public bool IsBookmarks { get; set; }
         }
 
         private sealed class TabsState
@@ -240,6 +243,21 @@ namespace SilentNotes.Platforms
 
             public override WebResourceResponse ShouldInterceptRequest(AWebView view, IWebResourceRequest request)
             {
+                string requestUrl = request?.Url?.ToString();
+                if (_tab.IsBookmarks)
+                {
+                    if (AbroBookmarkHtmlWriter.IsEditorUrl(requestUrl))
+                    {
+                        WebResourceResponse bookmarks = _page.TryServeBookmarksDocument();
+                        if (bookmarks != null)
+                            return bookmarks;
+                        return new WebResourceResponse("text/plain", "utf-8", new System.IO.MemoryStream(EmptyBody));
+                    }
+
+                    if (request?.IsForMainFrame == true)
+                        return new WebResourceResponse("text/plain", "utf-8", new System.IO.MemoryStream(EmptyBody));
+                }
+
                 try
                 {
                     string url = request?.Url?.ToString();
@@ -278,12 +296,19 @@ namespace SilentNotes.Platforms
             public override bool ShouldOverrideUrlLoading(AWebView view, IWebResourceRequest request)
             {
                 string url = request?.Url?.ToString();
-                if (_page.IsBookmarksDocument(_tab)
-                    && request != null
-                    && request.IsForMainFrame
-                    && IsHttpOrHttps(url))
+                if (_tab.IsBookmarks)
                 {
-                    MainThread.BeginInvokeOnMainThread(() => _page.AddTab(url, select: true));
+                    if (AbroBookmarkHtmlWriter.IsEditorUrl(url))
+                        return false;
+
+                    if (request?.IsForMainFrame == true && IsHttpOrHttps(url))
+                        MainThread.BeginInvokeOnMainThread(() => _page.AddTab(url, select: true));
+                    return true;
+                }
+
+                if (AbroBookmarkHtmlWriter.IsEditorUrl(url))
+                {
+                    MainThread.BeginInvokeOnMainThread(() => _page.AddBookmarksTab(select: true));
                     return true;
                 }
 
@@ -292,9 +317,7 @@ namespace SilentNotes.Platforms
 
             private static bool IsHttpOrHttps(string url)
             {
-                return !string.IsNullOrWhiteSpace(url)
-                    && (url.StartsWith("http:", StringComparison.OrdinalIgnoreCase)
-                        || url.StartsWith("https:", StringComparison.OrdinalIgnoreCase));
+                return IsHttpOrHttpsUrl(url);
             }
 
             public override void OnPageStarted(AWebView view, string url, global::Android.Graphics.Bitmap favicon)
@@ -411,13 +434,26 @@ namespace SilentNotes.Platforms
             }
         }
 
-        private bool IsBookmarksDocument(BrowserTab tab)
+        private bool IsLegacyBookmarksFileUrl(string url)
         {
-            string url = tab?.Url ?? tab?.PendingUrl ?? string.Empty;
-            if (string.IsNullOrWhiteSpace(url))
+            try
+            {
+                if (!Uri.TryCreate(url, UriKind.Absolute, out Uri uri) || !uri.IsFile)
+                    return false;
+                string expected = Path.GetFullPath(Path.Combine(_bookmarksDir, AbroBookmarkHtmlWriter.HtmlFileName));
+                return string.Equals(Path.GetFullPath(uri.LocalPath), expected, StringComparison.OrdinalIgnoreCase);
+            }
+            catch
+            {
                 return false;
-            return url.IndexOf(AbroBookmarkHtmlWriter.HtmlFileName, StringComparison.OrdinalIgnoreCase) >= 0
-                || url.IndexOf("/abro/bookmarks/", StringComparison.OrdinalIgnoreCase) >= 0;
+            }
+        }
+
+        private static bool IsHttpOrHttpsUrl(string url)
+        {
+            return !string.IsNullOrWhiteSpace(url)
+                && (url.StartsWith("http:", StringComparison.OrdinalIgnoreCase)
+                    || url.StartsWith("https:", StringComparison.OrdinalIgnoreCase));
         }
 
         private sealed class AbroBookmarkJsBridge : Java.Lang.Object
@@ -433,11 +469,12 @@ namespace SilentNotes.Platforms
             [Export("openTab")]
             public void OpenTab(string url)
             {
-                if (string.IsNullOrWhiteSpace(url))
+                string target = url?.Trim();
+                if (!IsHttpOrHttpsUrl(target))
                     return;
                 MainThread.BeginInvokeOnMainThread(() =>
                 {
-                    _page.AddTab(url.Trim(), select: true);
+                    _page.AddTab(target, select: true);
                 });
             }
 

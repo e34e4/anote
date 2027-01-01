@@ -60,26 +60,15 @@ namespace SilentNotes.Platforms
             {
                 EnsureDefaultBookmarksPage();
                 IAbroBookmarkStoreService store = TryGetBookmarkStoreService();
-                if (store != null)
-                    AbroBookmarkHtmlWriter.TryWrite(_bookmarksDir, store.LoadOrDefault());
-
-                string htmlPath = Path.Combine(_bookmarksDir, AbroBookmarkHtmlWriter.HtmlFileName);
-                if (!File.Exists(htmlPath))
+                if (store == null)
                 {
-                    var entries = ReadBookmarkEntries();
-                    if (entries.Count == 0)
-                    {
-                        ShowToast("No bookmarks yet");
-                        return;
-                    }
-
-                    await PickAndOpenUrlAsync("Bookmarks", entries).ConfigureAwait(true);
+                    ShowToast("Bookmarks storage unavailable");
                     return;
                 }
 
-                string fileUrl = new Uri(htmlPath).AbsoluteUri;
-                // Always open bookmarks in their own tab so browsing links leave the page intact.
-                AddTab(fileUrl, select: true);
+                AbroBookmarkHtmlWriter.TryWrite(_bookmarksDir, store.LoadOrDefault());
+                // Always open bookmarks in their own privileged tab so browsing links leave it intact.
+                AddBookmarksTab(select: true);
             }
             catch (Exception ex)
             {
@@ -87,6 +76,30 @@ namespace SilentNotes.Platforms
             }
 
             await Task.CompletedTask.ConfigureAwait(true);
+        }
+
+        private WebResourceResponse TryServeBookmarksDocument()
+        {
+            try
+            {
+                IAbroBookmarkStoreService store = TryGetBookmarkStoreService();
+                if (store == null)
+                    return null;
+
+                string html = AbroBookmarkHtmlWriter.BuildHtmlDocument(store.LoadOrDefault());
+                byte[] body = Encoding.UTF8.GetBytes(html);
+                var headers = new Dictionary<string, string>
+                {
+                    ["Cache-Control"] = "no-store",
+                    ["Content-Security-Policy"] = "default-src 'none'; img-src https: data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+                    ["X-Content-Type-Options"] = "nosniff",
+                };
+                return new WebResourceResponse("text/html", "utf-8", 200, "OK", headers, new MemoryStream(body));
+            }
+            catch
+            {
+                return null;
+            }
         }
 
         private List<(string Url, string Label)> ReadHistoryEntries()
@@ -599,7 +612,7 @@ namespace SilentNotes.Platforms
             if (string.IsNullOrWhiteSpace(url))
                 return;
 
-            if (_current == null)
+            if (_current == null || _current.IsBookmarks)
             {
                 AddTab(url, select: true);
                 return;

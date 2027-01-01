@@ -38,10 +38,25 @@ namespace SilentNotes.Platforms
 
         private BrowserTab AddTab(string url, bool select)
         {
+            string target = string.IsNullOrWhiteSpace(url) ? HomeUrl : url;
+            bool isBookmarks = AbroBookmarkHtmlWriter.IsEditorUrl(target) || IsLegacyBookmarksFileUrl(target);
+            if (isBookmarks)
+                target = AbroBookmarkHtmlWriter.EditorUrl;
+            return AddTabCore(target, select, isBookmarks);
+        }
+
+        private BrowserTab AddBookmarksTab(bool select)
+        {
+            return AddTabCore(AbroBookmarkHtmlWriter.EditorUrl, select, isBookmarks: true);
+        }
+
+        private BrowserTab AddTabCore(string url, bool select, bool isBookmarks)
+        {
             var tab = new BrowserTab
             {
-                PendingUrl = string.IsNullOrWhiteSpace(url) ? HomeUrl : url,
-                Url = string.IsNullOrWhiteSpace(url) ? HomeUrl : url,
+                PendingUrl = url,
+                Url = url,
+                IsBookmarks = isBookmarks,
                 View = new MauiWebView
                 {
                     HorizontalOptions = LayoutOptions.Fill,
@@ -90,6 +105,22 @@ namespace SilentNotes.Platforms
 
             if (_tabs.Count == 1)
             {
+                if (tab.IsBookmarks)
+                {
+                    _tabs.RemoveAt(index);
+                    try
+                    {
+                        tab.Native?.StopLoading();
+                        _webHost.Remove(tab.View);
+                    }
+                    catch
+                    {
+                    }
+
+                    AddTab(HomeUrl, select: true);
+                    return;
+                }
+
                 // Always keep one tab open: reset it to the home page.
                 tab.PendingUrl = HomeUrl;
                 tab.Url = HomeUrl;
@@ -191,7 +222,7 @@ namespace SilentNotes.Platforms
 
             HideSuggestions();
             _addressEntry.Unfocus();
-            if (_current == null)
+            if (_current == null || _current.IsBookmarks)
             {
                 AddTab(target, select: true);
                 return;
@@ -335,7 +366,7 @@ namespace SilentNotes.Platforms
             _addressEntry.Text = suggestion;
             string target = BuildSearchUrl(suggestion);
             _addressEntry.Unfocus();
-            if (_current == null)
+            if (_current == null || _current.IsBookmarks)
             {
                 AddTab(target, select: true);
                 return;
@@ -361,6 +392,11 @@ namespace SilentNotes.Platforms
 
             tab.Loaded = true;
             string url = tab.PendingUrl;
+            if (tab.IsBookmarks)
+            {
+                url = AbroBookmarkHtmlWriter.EditorUrl;
+                tab.Url = url;
+            }
             tab.PendingUrl = null;
             tab.Native.LoadUrl(url);
         }
