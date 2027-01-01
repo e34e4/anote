@@ -1,0 +1,1 @@
+• WebDAV diagnostics: include HTTP status, requested/final URL, Server header, Content-Type, and a short response body snippet on failed Android WebDAV requests (PROPFIND/GET/PUT/DELETE) to pinpoint HTTP 404 responses.

@@ -68,7 +68,7 @@ namespace VanillaCloudStorageClient.CloudStorageProviders
                     using (HttpClient httpClient = CreateSocketsHttpClient(credentials, TransferTimeout))
                     using (HttpResponseMessage response = await httpClient.PutAsync(fileUrl, content))
                     {
-                        response.EnsureSuccessStatusCode();
+                        await EnsureSuccessWithDetailsAsync(response, "PUT", fileUrl);
                     }
                     return;
                 }
@@ -98,7 +98,7 @@ namespace VanillaCloudStorageClient.CloudStorageProviders
                     using (HttpClient httpClient = CreateSocketsHttpClient(credentials, TransferTimeout))
                     using (HttpResponseMessage response = await httpClient.GetAsync(fileUrl))
                     {
-                        response.EnsureSuccessStatusCode();
+                        await EnsureSuccessWithDetailsAsync(response, "GET", fileUrl);
                         return await response.Content.ReadAsByteArrayAsync();
                     }
                 }
@@ -128,7 +128,7 @@ namespace VanillaCloudStorageClient.CloudStorageProviders
                     using (HttpClient httpClient = CreateSocketsHttpClient(credentials, RequestTimeout))
                     using (HttpResponseMessage response = await httpClient.DeleteAsync(fileUrl))
                     {
-                        response.EnsureSuccessStatusCode();
+                        await EnsureSuccessWithDetailsAsync(response, "DELETE", fileUrl);
                     }
                     return;
                 }
@@ -175,6 +175,36 @@ namespace VanillaCloudStorageClient.CloudStorageProviders
             }
 
             return client;
+        }
+
+        private static async Task EnsureSuccessWithDetailsAsync(HttpResponseMessage response, string method, string requestedUrl)
+        {
+            if (response.IsSuccessStatusCode)
+                return;
+
+            string finalUrl = response.RequestMessage?.RequestUri?.ToString() ?? requestedUrl;
+            string server = response.Headers.Server?.ToString() ?? string.Empty;
+            string contentType = response.Content?.Headers?.ContentType?.ToString() ?? string.Empty;
+            string body = string.Empty;
+            try
+            {
+                if (response.Content != null)
+                {
+                    body = await response.Content.ReadAsStringAsync();
+                    if (body.Length > 300)
+                        body = body.Substring(0, 300);
+                    body = body.Replace('\r', ' ').Replace('\n', ' ').Trim();
+                }
+            }
+            catch (Exception)
+            {
+                // Ignore body read errors while reporting HTTP status details.
+            }
+
+            throw new HttpRequestException(
+                $"HTTP {(int)response.StatusCode} ({response.ReasonPhrase}) for {method} {requestedUrl} (final={finalUrl}) [Server={server}; ContentType={contentType}] Body={body}",
+                null,
+                response.StatusCode);
         }
 
         /// <inheritdoc/>
@@ -245,7 +275,7 @@ namespace VanillaCloudStorageClient.CloudStorageProviders
                             msg.Content.Headers.ContentType = new MediaTypeHeaderValue("application/xml");
                             using (HttpResponseMessage response = await httpClient.SendAsync(msg, new HttpCompletionOption()))
                             {
-                                response.EnsureSuccessStatusCode();
+                                await EnsureSuccessWithDetailsAsync(response, "PROPFIND", url.ToString());
                                 using (Stream responseStream = await response.Content.ReadAsStreamAsync())
                                 {
                                     responseXml = XDocument.Load(responseStream);
