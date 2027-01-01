@@ -35,14 +35,23 @@ td { word-wrap: anywhere; } /* table should not exceed device width */
 	margin: 0;
 	padding: 0 20px 0 4px;
 }
-/* Keep overflow menus scrollable so long item lists stay reachable on short screens. */
+/* Keep overflow menus scrollable and fixed-width so they stay usable on narrow WebViews. */
 .overflow-menu {
+	box-sizing: border-box;
+	width: min(calc(100vw - 24px), 420px) !important;
+	min-width: min(calc(100vw - 24px), 420px) !important;
+	max-width: min(calc(100vw - 24px), 420px) !important;
 	max-height: min(80vh, calc(100dvh - 72px)) !important;
 	overflow-y: auto !important;
+	overflow-x: hidden !important;
 	-webkit-overflow-scrolling: touch;
 }
 .overflow-menu .mud-list,
 .overflow-menu .mud-menu-list {
+	box-sizing: border-box;
+	width: 100%;
+	min-width: 0;
+	max-width: 100%;
 	max-height: none;
 	overflow: visible;
 }
