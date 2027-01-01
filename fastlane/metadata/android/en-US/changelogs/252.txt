@@ -1,0 +1,3 @@
+• WebDAV: send preemptive Basic auth header on Android PROPFIND and raise GET/PUT transfer timeout to 60s.
+• Sync diagnostics: log underlying exceptions for Notes Online Storage sync steps and File tab directory listing in anote.log.
+• Settings: preserve undecryptable encrypted secrets when saving unrelated settings instead of overwriting them with null.

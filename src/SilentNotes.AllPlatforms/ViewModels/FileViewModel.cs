@@ -451,6 +451,7 @@ namespace SilentNotes.ViewModels
             }
             catch (Exception ex)
             {
+                AnoteFileLog.LogSyncFailure("WebDAV", "File tab directory list failed", ex);
                 LastError = ex.Message;
                 _feedbackService?.ShowToast(_languageService["file_error_connect"] + " — " + ex.Message, FeedbackSeverity.Warning);
             }

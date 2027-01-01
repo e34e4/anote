@@ -22,6 +22,9 @@ namespace SilentNotes.Stories.SynchronizationStory
         /// <inheritdoc/>
         protected override string TranslateException(Exception ex, IServiceProvider serviceProvider)
         {
+            if (ex != null)
+                AnoteFileLog.LogSyncFailure("WebDAV", GetType().Name + " failed", ex);
+
             ILanguageService languageService = serviceProvider.GetService<ILanguageService>();
 
             if (ex is ConnectionFailedException)

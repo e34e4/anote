@@ -27,6 +27,9 @@ namespace SilentNotes.Services
         /// <summary>Gets the injected dependency to a data protection service</summary>
         protected readonly IDataProtectionService _dataProtectionService;
 
+        private readonly System.Collections.Generic.HashSet<string> _undecryptableCiphertexts =
+            new System.Collections.Generic.HashSet<string>(StringComparer.Ordinal);
+
         private SettingsModel _cachedSettings;
 
         /// <summary>
@@ -277,29 +280,19 @@ namespace SilentNotes.Services
         /// <param name="settings">The settings model which will be stored.</param>
         protected virtual void BeforeSaving(SettingsModel settings)
         {
-            settings.Credentials?.EncryptBeforeSerialization(EncryptProperty);
-            settings.SerializeableBookySyncPassword = string.IsNullOrEmpty(settings.BookySyncPassword)
-                ? null
-                : EncryptProperty(settings.BookySyncPassword);
-            settings.SerializeableFileWebdavPassword = string.IsNullOrEmpty(settings.FileWebdavPassword)
-                ? null
-                : EncryptProperty(settings.FileWebdavPassword);
-            settings.SerializeableSocks5Password = string.IsNullOrEmpty(settings.Socks5Password)
-                ? null
-                : EncryptProperty(settings.Socks5Password);
-            settings.SerializeableManualBackupPassword = string.IsNullOrEmpty(settings.ManualBackupPassword)
-                ? null
-                : EncryptProperty(settings.ManualBackupPassword);
+            EncryptCredentialsPreservingUndecryptable(settings.Credentials);
+            settings.SerializeableBookySyncPassword = EncryptOrPreserve(settings.BookySyncPassword, settings.SerializeableBookySyncPassword);
+            settings.SerializeableFileWebdavPassword = EncryptOrPreserve(settings.FileWebdavPassword, settings.SerializeableFileWebdavPassword);
+            settings.SerializeableSocks5Password = EncryptOrPreserve(settings.Socks5Password, settings.SerializeableSocks5Password);
+            settings.SerializeableManualBackupPassword = EncryptOrPreserve(settings.ManualBackupPassword, settings.SerializeableManualBackupPassword);
             if (settings.CloudFileLocations != null)
             {
                 foreach (CloudFileLocationModel location in settings.CloudFileLocations)
                 {
                     if (location == null)
                         continue;
-                    location.SerializeablePassword = string.IsNullOrEmpty(location.Password)
-                        ? null
-                        : EncryptProperty(location.Password);
-                    location.CloudCredentials?.EncryptBeforeSerialization(EncryptProperty);
+                    location.SerializeablePassword = EncryptOrPreserve(location.Password, location.SerializeablePassword);
+                    EncryptCredentialsPreservingUndecryptable(location.CloudCredentials);
                 }
             }
         }
@@ -336,6 +329,48 @@ namespace SilentNotes.Services
                 settings.FilterTags = null;
         }
 
+        private string EncryptOrPreserve(string plainText, string existingCipherText)
+        {
+            if (!string.IsNullOrEmpty(plainText))
+            {
+                if (existingCipherText != null)
+                    _undecryptableCiphertexts.Remove(existingCipherText);
+                return EncryptProperty(plainText);
+            }
+
+            if (!string.IsNullOrEmpty(existingCipherText) && _undecryptableCiphertexts.Contains(existingCipherText))
+                return existingCipherText;
+
+            return null;
+        }
+
+        private void EncryptCredentialsPreservingUndecryptable(SerializeableCloudStorageCredentials credentials)
+        {
+            if (credentials == null)
+                return;
+
+            string prevAccessToken = credentials.SerializeableAccessToken;
+            string prevRefreshToken = credentials.SerializeableRefreshToken;
+            string prevUsername = credentials.SerializeableUsername;
+            string prevPassword = credentials.SerializeablePassword;
+
+            credentials.EncryptBeforeSerialization(EncryptProperty);
+
+            credentials.SerializeableAccessToken = RestoreIfUndecryptable(credentials.SerializeableAccessToken, prevAccessToken);
+            credentials.SerializeableRefreshToken = RestoreIfUndecryptable(credentials.SerializeableRefreshToken, prevRefreshToken);
+            credentials.SerializeableUsername = RestoreIfUndecryptable(credentials.SerializeableUsername, prevUsername);
+            credentials.SerializeablePassword = RestoreIfUndecryptable(credentials.SerializeablePassword, prevPassword);
+        }
+
+        private string RestoreIfUndecryptable(string newCipherText, string previousCipherText)
+        {
+            if (newCipherText == null && !string.IsNullOrEmpty(previousCipherText) && _undecryptableCiphertexts.Contains(previousCipherText))
+                return previousCipherText;
+            if (newCipherText != null && previousCipherText != null)
+                _undecryptableCiphertexts.Remove(previousCipherText);
+            return newCipherText;
+        }
+
         private string EncryptProperty(string plainText)
         {
             return (plainText == null) ? null : _dataProtectionService.Protect(Encoding.UTF8.GetBytes(plainText));
@@ -353,6 +388,7 @@ namespace SilentNotes.Services
             }
             catch (Exception ex)
             {
+                _undecryptableCiphertexts.Add(cipherText);
                 AnoteFileLog.Warn("Settings", "Could not decrypt setting '" + fieldName + "'; keeping remaining settings intact", ex);
                 return null;
             }

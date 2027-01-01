@@ -25,9 +25,15 @@ namespace VanillaCloudStorageClient.CloudStorageProviders
     public class WebdavCloudStorageClient : CloudStorageClientBase, ICloudStorageClient
     {
         /// <summary>
-        /// Per-request timeout. Flurl's default is ~100s; that hangs the app when WebDAV is offline.
+        /// Per-request timeout for lightweight metadata calls (PROPFIND/DELETE).
+        /// Flurl's default is ~100s; that hangs the app when WebDAV is offline.
         /// </summary>
         private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(12);
+
+        /// <summary>
+        /// Timeout for repository GET/PUT transfers, which can exceed 12s on larger repositories.
+        /// </summary>
+        private static readonly TimeSpan TransferTimeout = TimeSpan.FromSeconds(60);
 
         private readonly bool _useSocketsForPropFind;
 
@@ -59,7 +65,7 @@ namespace VanillaCloudStorageClient.CloudStorageProviders
                 await GetFlurl(credentials.AcceptInvalidCertificate)
                     .Request(credentials.Url, filename)
                     .WithBasicAuthOrAnonymous(credentials.Username, credentials.UnprotectedPassword)
-                    .WithTimeout(RequestTimeout)
+                    .WithTimeout(TransferTimeout)
                     .PutAsync(content);
             }
             catch (Exception ex)
@@ -78,7 +84,7 @@ namespace VanillaCloudStorageClient.CloudStorageProviders
                 return await GetFlurl(credentials.AcceptInvalidCertificate)
                     .Request(credentials.Url, filename)
                     .WithBasicAuthOrAnonymous(credentials.Username, credentials.UnprotectedPassword)
-                    .WithTimeout(RequestTimeout)
+                    .WithTimeout(TransferTimeout)
                     .GetBytesAsync();
             }
             catch (Exception ex)
@@ -166,6 +172,11 @@ namespace VanillaCloudStorageClient.CloudStorageProviders
                         {
                             msg.Content = content;
                             msg.Headers.TryAddWithoutValidation("Depth", "1");
+                            if (!string.IsNullOrEmpty(credentials.Username))
+                            {
+                                byte[] authBytes = Encoding.UTF8.GetBytes(credentials.Username + ":" + (credentials.UnprotectedPassword ?? string.Empty));
+                                msg.Headers.Authorization = new AuthenticationHeaderValue("Basic", Convert.ToBase64String(authBytes));
+                            }
                             msg.Content.Headers.ContentType = new MediaTypeHeaderValue("application/xml");
                             using (HttpResponseMessage response = await httpClient.SendAsync(msg, new HttpCompletionOption()))
                             {

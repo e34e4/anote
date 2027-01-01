@@ -226,6 +226,55 @@ namespace AnoteTest.Services
         }
 
         [TestMethod]
+        public void SaveSettingsPreservesUndecryptableSecretsWhenSavingUnrelatedChanges()
+        {
+            SettingsModel storedSettings = new SettingsModel
+            {
+                BookySyncUrl = "https://example.com/webdav/",
+                SerializeableBookySyncPassword = "broken-booky-cipher",
+                Credentials = new SerializeableCloudStorageCredentials
+                {
+                    CloudStorageId = CloudStorageClientFactory.CloudStorageIdWebdav,
+                    Url = "https://example.com/notes/",
+                    SerializeableUsername = "broken-user-cipher",
+                    SerializeablePassword = "broken-pass-cipher",
+                },
+            };
+            XDocument xml = XmlUtils.SerializeToXmlDocument(storedSettings);
+            SettingsModel saved = null;
+            Mock<IXmlFileService> fileService = new Mock<IXmlFileService>();
+            fileService
+                .Setup(m => m.TryLoad(It.IsAny<string>(), out xml))
+                .Returns(true);
+            fileService
+                .Setup(m => m.TrySerializeAndSave(It.IsAny<string>(), It.IsAny<object>()))
+                .Callback<string, object>((path, model) => saved = (SettingsModel)model)
+                .Returns(true);
+            Mock<IDataProtectionService> protection = new Mock<IDataProtectionService>();
+            protection
+                .Setup(m => m.Unprotect(It.Is<string>(s => s.StartsWith("broken-"))))
+                .Throws(new System.Exception("Keystore unavailable"));
+            protection
+                .Setup(m => m.Protect(It.Is<byte[]>(p => Encoding.UTF8.GetString(p) == "new-booky-pass")))
+                .Returns("protected-new-booky");
+
+            SettingsServiceBase service = new TestableService(fileService.Object, protection.Object);
+            SettingsModel loaded = service.LoadSettingsOrDefault();
+            loaded.DefaultNoteColorHex = "#112233";
+
+            Assert.IsTrue(service.TrySaveSettingsToLocalDevice(loaded));
+            Assert.AreEqual("broken-booky-cipher", saved.SerializeableBookySyncPassword);
+            Assert.AreEqual("broken-user-cipher", saved.Credentials.SerializeableUsername);
+            Assert.AreEqual("broken-pass-cipher", saved.Credentials.SerializeablePassword);
+
+            loaded.BookySyncPassword = "new-booky-pass";
+            Assert.IsTrue(service.TrySaveSettingsToLocalDevice(loaded));
+            Assert.AreEqual("protected-new-booky", saved.SerializeableBookySyncPassword);
+            Assert.AreEqual("broken-user-cipher", saved.Credentials.SerializeableUsername);
+            Assert.AreEqual("broken-pass-cipher", saved.Credentials.SerializeablePassword);
+        }
+
+        [TestMethod]
         public void LoadSettingsDoesNotOverwriteExistingFileWhenTryLoadFails()
         {
             string tempDir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "anote_settings_test_" + System.Guid.NewGuid().ToString("N"));
