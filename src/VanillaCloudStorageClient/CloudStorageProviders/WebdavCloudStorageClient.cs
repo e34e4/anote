@@ -31,9 +31,9 @@ namespace VanillaCloudStorageClient.CloudStorageProviders
         private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(12);
 
         /// <summary>
-        /// Timeout for repository GET/PUT transfers, which can exceed 12s on larger repositories.
+        /// Timeout for repository GET/PUT transfers, which can be tens of megabytes.
         /// </summary>
-        private static readonly TimeSpan TransferTimeout = TimeSpan.FromSeconds(60);
+        private static readonly TimeSpan TransferTimeout = TimeSpan.FromSeconds(120);
 
         private readonly bool _useSocketsForPropFind;
 
@@ -62,6 +62,17 @@ namespace VanillaCloudStorageClient.CloudStorageProviders
             try
             {
                 HttpContent content = new ByteArrayContent(fileContent);
+                if (_useSocketsForPropFind)
+                {
+                    string fileUrl = Url.Combine(credentials.Url, filename);
+                    using (HttpClient httpClient = CreateSocketsHttpClient(credentials, TransferTimeout))
+                    using (HttpResponseMessage response = await httpClient.PutAsync(fileUrl, content))
+                    {
+                        response.EnsureSuccessStatusCode();
+                    }
+                    return;
+                }
+
                 await GetFlurl(credentials.AcceptInvalidCertificate)
                     .Request(credentials.Url, filename)
                     .WithBasicAuthOrAnonymous(credentials.Username, credentials.UnprotectedPassword)
@@ -81,6 +92,17 @@ namespace VanillaCloudStorageClient.CloudStorageProviders
 
             try
             {
+                if (_useSocketsForPropFind)
+                {
+                    string fileUrl = Url.Combine(credentials.Url, filename);
+                    using (HttpClient httpClient = CreateSocketsHttpClient(credentials, TransferTimeout))
+                    using (HttpResponseMessage response = await httpClient.GetAsync(fileUrl))
+                    {
+                        response.EnsureSuccessStatusCode();
+                        return await response.Content.ReadAsByteArrayAsync();
+                    }
+                }
+
                 return await GetFlurl(credentials.AcceptInvalidCertificate)
                     .Request(credentials.Url, filename)
                     .WithBasicAuthOrAnonymous(credentials.Username, credentials.UnprotectedPassword)
@@ -100,6 +122,17 @@ namespace VanillaCloudStorageClient.CloudStorageProviders
 
             try
             {
+                if (_useSocketsForPropFind)
+                {
+                    string fileUrl = Url.Combine(credentials.Url, filename);
+                    using (HttpClient httpClient = CreateSocketsHttpClient(credentials, RequestTimeout))
+                    using (HttpResponseMessage response = await httpClient.DeleteAsync(fileUrl))
+                    {
+                        response.EnsureSuccessStatusCode();
+                    }
+                    return;
+                }
+
                 await GetFlurl(credentials.AcceptInvalidCertificate)
                     .Request(credentials.Url, filename)
                     .WithBasicAuthOrAnonymous(credentials.Username, credentials.UnprotectedPassword)
@@ -110,6 +143,38 @@ namespace VanillaCloudStorageClient.CloudStorageProviders
             {
                 throw ConvertToCloudStorageException(ex);
             }
+        }
+
+        private static HttpClient CreateSocketsHttpClient(CloudStorageCredentials credentials, TimeSpan timeout)
+        {
+            var handler = new SocketsHttpHandler
+            {
+                AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate,
+            };
+
+            if (!string.IsNullOrEmpty(credentials.Username))
+                handler.Credentials = new NetworkCredential(credentials.Username, credentials.UnprotectedPassword ?? string.Empty);
+
+            if (credentials.AcceptInvalidCertificate)
+            {
+                handler.SslOptions = new System.Net.Security.SslClientAuthenticationOptions
+                {
+                    RemoteCertificateValidationCallback = (sender, cert, chain, sslPolicyErrors) => true,
+                };
+            }
+
+            var client = new HttpClient(handler, disposeHandler: true)
+            {
+                Timeout = timeout,
+            };
+
+            if (!string.IsNullOrEmpty(credentials.Username))
+            {
+                byte[] authBytes = Encoding.UTF8.GetBytes(credentials.Username + ":" + (credentials.UnprotectedPassword ?? string.Empty));
+                client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Basic", Convert.ToBase64String(authBytes));
+            }
+
+            return client;
         }
 
         /// <inheritdoc/>

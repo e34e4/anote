@@ -1,0 +1,1 @@
+• WebDAV: use SocketsHttpHandler with preemptive Basic auth for GET/PUT/DELETE on Android (matching PROPFIND and the File tab) and raise GET/PUT transfer timeout to 120s. Fixes HTTP 404 on Keenetic WebDAV when downloading the repository via Flurl/AndroidMessageHandler.
