@@ -4,6 +4,7 @@
 // file, You can obtain one at http://mozilla.org/MPL/2.0/.
 
 using System;
+using System.Collections.Generic;
 using System.IO;
 
 namespace SilentNotes.Workers
@@ -78,13 +79,106 @@ namespace SilentNotes.Workers
 
         public static string Down => Path.Combine(GetRootDirectory(), "down");
 
+        /// <summary>
+        /// Gets the app-private, no-backup directory used for encrypted secrets and private
+        /// conversations. On Android this is inside <c>Context.NoBackupFilesDir</c>.
+        /// </summary>
+        public static string GetPrivateSecretRootDirectory()
+        {
+#if ANDROID
+            try
+            {
+                string noBackup = global::Android.App.Application.Context?.NoBackupFilesDir?.AbsolutePath;
+                if (!string.IsNullOrWhiteSpace(noBackup))
+                    return Path.Combine(noBackup, "anote_secrets");
+            }
+            catch (Exception)
+            {
+            }
+#endif
+            string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            if (string.IsNullOrWhiteSpace(local))
+                local = Path.GetTempPath();
+            return Path.Combine(local, "anote-secrets");
+        }
+
+        /// <summary>
+        /// Enumerates legacy anote storage roots which may still contain plaintext secrets, in
+        /// priority order (current root first).
+        /// </summary>
+        public static IReadOnlyList<string> GetLegacyAnoteRootDirectories()
+        {
+            var candidates = new List<string>();
+            try
+            {
+                candidates.Add(GetRootDirectory());
+            }
+            catch (Exception)
+            {
+            }
+
+            candidates.Add(Path.Combine("/sdcard", RootFolderName));
+            candidates.Add(Path.Combine("/storage", "emulated", "0", RootFolderName));
+
+            string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            if (!string.IsNullOrWhiteSpace(local))
+                candidates.Add(Path.Combine(local, RootFolderName));
+
+#if ANDROID
+            try
+            {
+                string filesDir = global::Android.App.Application.Context?.FilesDir?.AbsolutePath;
+                if (!string.IsNullOrWhiteSpace(filesDir))
+                    candidates.Add(Path.Combine(filesDir, RootFolderName));
+            }
+            catch (Exception)
+            {
+            }
+#endif
+            return DistinctPaths(candidates);
+        }
+
+        /// <summary>
+        /// Enumerates legacy Abro roots which may still contain plaintext AI keys, proxy
+        /// credentials or cookie dumps.
+        /// </summary>
+        public static IReadOnlyList<string> GetLegacyAbroRootDirectories()
+        {
+            var candidates = new List<string>();
+            foreach (string anoteRoot in GetLegacyAnoteRootDirectories())
+                candidates.Add(Path.Combine(anoteRoot, "abro"));
+
+            // Older Abro builds used /sdcard/abro directly, before the anote/ root existed.
+            candidates.Add(Path.Combine("/sdcard", "abro"));
+            candidates.Add(Path.Combine("/storage", "emulated", "0", "abro"));
+            return DistinctPaths(candidates);
+        }
+
+        private static IReadOnlyList<string> DistinctPaths(IEnumerable<string> paths)
+        {
+            var result = new List<string>();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (string path in paths)
+            {
+                if (string.IsNullOrWhiteSpace(path))
+                    continue;
+                string trimmed = path.Trim();
+                if (seen.Add(trimmed))
+                    result.Add(trimmed);
+            }
+            return result;
+        }
+
         public static string Pic => Path.Combine(GetRootDirectory(), "pic");
 
         public static string Tg => Path.Combine(GetRootDirectory(), "tg");
 
         public static string Abro => Path.Combine(GetRootDirectory(), "abro");
 
-        /// <summary>File-tab cloud OAuth / staging workspace (<c>/sdcard/anote/file</c>).</summary>
+        /// <summary>
+        /// Legacy File-tab workspace (<c>/sdcard/anote/file</c>). OAuth secrets are now kept in
+        /// encrypted app-private storage.
+        /// </summary>
         public static string FileDir => Path.Combine(GetRootDirectory(), "file");
 
         public static string FfmpegDir => Path.Combine(GetRootDirectory(), "ffmpeg");

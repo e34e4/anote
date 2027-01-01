@@ -351,6 +351,11 @@
     <Compile Include="$(MSBuildThisFileDirectory)Workers\AbroAiAskText.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Workers\AbroAiMarkdown.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Services\IAbroAiStoreService.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Services\SecretFileStore.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Services\AbroSecretMigration.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Services\FileOAuthSecretStore.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Services\ISecretMigrationService.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Services\SecretMigrationService.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Services\AbroAiStoreService.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Services\IAbroAiSyncService.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Services\AbroAiSyncService.cs" />

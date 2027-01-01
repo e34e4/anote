@@ -111,7 +111,11 @@ namespace SilentNotes.Workers
         /// <summary>
         /// Serializes the store to pretty-printed UTF-8 JSON.
         /// </summary>
-        public static string Serialize(AbroAiStoreModel store)
+        /// <param name="store">The store to serialize.</param>
+        /// <param name="includeSecrets">
+        /// Set to false for remote sync payloads so API keys are never uploaded in plain text.
+        /// </param>
+        public static string Serialize(AbroAiStoreModel store, bool includeSecrets = true)
         {
             store ??= new AbroAiStoreModel();
             store.TrimConversations();
@@ -119,15 +123,17 @@ namespace SilentNotes.Workers
             var providers = new JsonArray();
             foreach (AbroAiProviderModel provider in store.Providers ?? new List<AbroAiProviderModel>())
             {
-                providers.Add(new JsonObject
+                var providerObject = new JsonObject
                 {
                     ["id"] = provider.Id.ToString(),
                     ["name"] = provider.Name ?? string.Empty,
                     ["url"] = provider.Url ?? string.Empty,
                     ["modelId"] = provider.ModelId ?? string.Empty,
-                    ["apiKey"] = provider.ApiKey ?? string.Empty,
                     ["modifiedAt"] = ToIso(provider.ModifiedAt),
-                });
+                };
+                if (includeSecrets)
+                    providerObject["apiKey"] = provider.ApiKey ?? string.Empty;
+                providers.Add(providerObject);
             }
 
             var conversations = new JsonArray();

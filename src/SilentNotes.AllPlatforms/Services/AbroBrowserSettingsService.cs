@@ -6,6 +6,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Net.Http;
 using System.Text;
 using System.Text.Json;
@@ -21,26 +22,67 @@ namespace SilentNotes.Services
     {
         private readonly object _lock = new object();
         private readonly HttpClient _httpClient;
-        private readonly string _rootDir;
+        private readonly SecretFileStore _secretStore;
+        private readonly IReadOnlyList<string> _legacyAbroRoots;
+        private readonly IReadOnlyList<string> _legacySettingsPaths;
         private AbroBrowserSettingsModel _cached;
 
         /// <summary>
         /// Initializes a new instance of the <see cref="AbroBrowserSettingsService"/> class.
         /// </summary>
-        public AbroBrowserSettingsService()
-            : this(null)
+        public AbroBrowserSettingsService(IDataProtectionService dataProtectionService)
+            : this(dataProtectionService, null, null, null)
         {
         }
 
         /// <summary>
         /// Initializes a new instance with an optional shared <see cref="HttpClient"/>.
         /// </summary>
-        public AbroBrowserSettingsService(HttpClient httpClient)
+        public AbroBrowserSettingsService(IDataProtectionService dataProtectionService, HttpClient httpClient)
+            : this(dataProtectionService, httpClient, null, null)
         {
+        }
+
+        /// <summary>
+        /// Initializes a new instance with explicit storage paths (primarily for unit tests).
+        /// </summary>
+        public AbroBrowserSettingsService(
+            IDataProtectionService dataProtectionService,
+            string secretRootDirectory,
+            IEnumerable<string> legacyAbroRootDirectories)
+            : this(dataProtectionService, null, secretRootDirectory, legacyAbroRootDirectories)
+        {
+        }
+
+        /// <summary>
+        /// Initializes a new instance with optional storage overrides (primarily for unit tests).
+        /// </summary>
+        public AbroBrowserSettingsService(
+            IDataProtectionService dataProtectionService,
+            HttpClient httpClient,
+            string secretRootDirectory,
+            IEnumerable<string> legacyAbroRootDirectories)
+        {
+            if (dataProtectionService == null)
+                throw new ArgumentNullException(nameof(dataProtectionService));
+
             _httpClient = httpClient ?? CreateDefaultHttpClient();
-            _rootDir = AbroAiStoreService.ResolveRootDirectory();
-            StoreFilePath = Path.Combine(_rootDir, "browser-settings.json");
-            FontsDirectory = Path.Combine(_rootDir, "fonts");
+            _secretStore = new SecretFileStore(
+                dataProtectionService,
+                secretRootDirectory ?? AnotePaths.GetPrivateSecretRootDirectory());
+            _legacyAbroRoots = (legacyAbroRootDirectories ?? AnotePaths.GetLegacyAbroRootDirectories()).ToList();
+            _legacySettingsPaths = BuildLegacySettingsPaths(_legacyAbroRoots);
+            StoreFilePath = _secretStore.GetPath(AbroSecretMigration.BrowserSettingsRelativePath);
+            FontsDirectory = Path.Combine(AbroAiStoreService.ResolveRootDirectory(), "fonts");
+
+            try
+            {
+                AbroSecretMigration.MigrateAbroBrowserSettings(_secretStore, _legacyAbroRoots);
+            }
+            catch (Exception ex)
+            {
+                AnoteFileLog.Warn("Secrets", "Browser settings migration failed", ex);
+            }
         }
 
         /// <inheritdoc/>
@@ -73,9 +115,8 @@ namespace SilentNotes.Services
 
                 try
                 {
-                    if (File.Exists(StoreFilePath))
+                    if (_secretStore.TryReadText(AbroSecretMigration.BrowserSettingsRelativePath, out string json))
                     {
-                        string json = File.ReadAllText(StoreFilePath, Encoding.UTF8);
                         AbroBrowserSettingsModel parsed = AbroBrowserSettingsFormat.Parse(json);
                         if (parsed != null)
                         {
@@ -86,6 +127,14 @@ namespace SilentNotes.Services
                 }
                 catch (Exception)
                 {
+                }
+
+                // If migration could not complete (for example the keystore was temporarily
+                // unavailable), keep the feature usable by reading the legacy file read-only.
+                if (TryReadLegacySettings(out AbroBrowserSettingsModel legacy))
+                {
+                    _cached = legacy;
+                    return _cached;
                 }
 
                 _cached = new AbroBrowserSettingsModel();
@@ -106,14 +155,13 @@ namespace SilentNotes.Services
                 {
                     settings.EnsureDefaultEngines();
                     settings.Touch();
-                    Directory.CreateDirectory(_rootDir);
                     string json = AbroBrowserSettingsFormat.Serialize(settings);
-                    string temp = StoreFilePath + ".tmp";
-                    File.WriteAllText(temp, json, Encoding.UTF8);
-                    if (File.Exists(StoreFilePath))
-                        File.Delete(StoreFilePath);
-                    File.Move(temp, StoreFilePath);
+                    if (!_secretStore.TryWriteText(AbroSecretMigration.BrowserSettingsRelativePath, json))
+                        return false;
+
                     _cached = settings;
+                    if (_legacySettingsPaths.Any(File.Exists))
+                        AbroSecretMigration.MigrateAbroBrowserSettings(_secretStore, _legacyAbroRoots);
                     return true;
                 }
                 catch (Exception)
@@ -121,6 +169,46 @@ namespace SilentNotes.Services
                     return false;
                 }
             }
+        }
+
+        private bool TryReadLegacySettings(out AbroBrowserSettingsModel settings)
+        {
+            settings = null;
+            foreach (string legacyPath in _legacySettingsPaths)
+            {
+                try
+                {
+                    if (!File.Exists(legacyPath))
+                        continue;
+                    string json = File.ReadAllText(legacyPath, Encoding.UTF8);
+                    AbroBrowserSettingsModel parsed = AbroBrowserSettingsFormat.Parse(json);
+                    if (parsed != null)
+                    {
+                        parsed.EnsureDefaultEngines();
+                        settings = parsed;
+                        return true;
+                    }
+                }
+                catch (Exception)
+                {
+                }
+            }
+
+            return false;
+        }
+
+        private static IReadOnlyList<string> BuildLegacySettingsPaths(IReadOnlyList<string> legacyAbroRoots)
+        {
+            var result = new List<string>();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (string root in legacyAbroRoots)
+            {
+                string path = Path.Combine(root, "browser-settings.json");
+                if (seen.Add(path))
+                    result.Add(path);
+            }
+
+            return result;
         }
 
         /// <inheritdoc/>

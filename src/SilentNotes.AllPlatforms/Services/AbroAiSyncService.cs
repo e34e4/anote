@@ -116,7 +116,8 @@ namespace SilentNotes.Services
                 }
 
                 AbroAiStoreModel local = _storeService.LoadOrDefault();
-                string json = AbroAiStoreFormat.Serialize(local);
+                // Never upload API keys in plain text to WebDAV; they stay local/encrypted.
+                string json = AbroAiStoreFormat.Serialize(local, includeSecrets: false);
                 await client.UploadFileAsync(fileName, Encoding.UTF8.GetBytes(json), credentials).ConfigureAwait(false);
                 LastError = null;
                 return AbroAiSyncResult.Success;

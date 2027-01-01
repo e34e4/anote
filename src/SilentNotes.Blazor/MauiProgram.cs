@@ -148,7 +148,10 @@ public static class MauiProgram
             serviceProvider.GetService<IRepositoryStorageService>(),
             serviceProvider.GetService<ICloudStorageClientFactory>(),
             serviceProvider.GetService<IMessengerService>()));
-        services.AddSingleton<IAbroAiStoreService>((serviceProvider) => new AbroAiStoreService());
+        services.AddSingleton<ISecretMigrationService>((serviceProvider) => new SecretMigrationService(
+            serviceProvider.GetService<IDataProtectionService>()));
+        services.AddSingleton<IAbroAiStoreService>((serviceProvider) => new AbroAiStoreService(
+            serviceProvider.GetService<IDataProtectionService>()));
         services.AddSingleton<IAbroAiSyncService>((serviceProvider) => new AbroAiSyncService(
             serviceProvider.GetService<ISettingsService>(),
             serviceProvider.GetService<IAbroAiStoreService>(),
@@ -181,7 +184,8 @@ public static class MauiProgram
         services.AddSingleton<AbroAiChatClient>((serviceProvider) => new AbroAiChatClient(
             serviceProvider.GetService<ISettingsService>()));
         services.AddSingleton<IAbroAdBlockService>((serviceProvider) => new AbroAdBlockService());
-        services.AddSingleton<IAbroBrowserSettingsService>((serviceProvider) => new AbroBrowserSettingsService());
+        services.AddSingleton<IAbroBrowserSettingsService>((serviceProvider) => new AbroBrowserSettingsService(
+            serviceProvider.GetService<IDataProtectionService>()));
         services.AddSingleton<IAbroDownloadService>((serviceProvider) => new AbroDownloadService());
         services.AddSingleton<IWebdavQuickSaveService>((serviceProvider) => new WebdavQuickSaveService(
             serviceProvider.GetService<IWebdavFileService>(),

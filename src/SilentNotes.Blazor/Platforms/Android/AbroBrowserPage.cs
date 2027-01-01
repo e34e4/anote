@@ -32,9 +32,10 @@ using MauiWebView = Microsoft.Maui.Controls.WebView;
 namespace SilentNotes.Platforms
 {
     /// <summary>
-    /// Full-screen light multi-tab web browser ("Abro"). History, a cookie dump, the cache and
-    /// downloaded files are stored in a visible folder (<see cref="AnotePaths.Abro"/>), the open tabs are
-    /// persisted in <c>tabs.json</c> and restored the next time the browser is opened.
+    /// Full-screen light multi-tab web browser ("Abro"). History, the cache and downloaded files
+    /// are stored in a visible folder (<see cref="AnotePaths.Abro"/>), the open tabs are
+    /// persisted in <c>tabs.json</c> and restored the next time the browser is opened. Cookie
+    /// dumps are stored encrypted in app-private no-backup storage.
     /// </summary>
     internal sealed partial class AbroBrowserPage : ContentPage
     {
@@ -117,11 +118,11 @@ namespace SilentNotes.Platforms
         private readonly string _cookiesDir;
         private readonly string _cacheDir;
         private readonly string _filesDir;
-        private readonly string _aiDir;
         private readonly string _adblockDir;
         private readonly string _fontsDir;
         private readonly string _pagesDir;
         private readonly string _tabsFile;
+        private readonly SecretFileStore _secretStore;
         private readonly Grid _webHost;
         private readonly HorizontalStackLayout _tabStrip;
         private readonly Entry _addressEntry;
@@ -164,11 +165,25 @@ namespace SilentNotes.Platforms
             _cookiesDir = Path.Combine(_rootDir, "cookies");
             _cacheDir = Path.Combine(_rootDir, "cache");
             _filesDir = Path.Combine(_rootDir, "files");
-            _aiDir = Path.Combine(_rootDir, "ai");
             _adblockDir = Path.Combine(_rootDir, "adblock");
             _fontsDir = Path.Combine(_rootDir, "fonts");
             _pagesDir = Path.Combine(_rootDir, "pages");
             _tabsFile = Path.Combine(_rootDir, "tabs.json");
+
+            try
+            {
+                IDataProtectionService protection = Ioc.Instance.GetService<IDataProtectionService>();
+                if (protection != null)
+                {
+                    _secretStore = new SecretFileStore(protection, AnotePaths.GetPrivateSecretRootDirectory());
+                    AbroSecretMigration.MigrateAbroCookies(_secretStore, AnotePaths.GetLegacyAbroRootDirectories());
+                }
+            }
+            catch (Exception ex)
+            {
+                AnoteFileLog.Warn("Secrets", "Cookie secret storage initialisation failed", ex);
+            }
+
             EnsureDirectories();
             EnsureDefaultBookmarksPage();
             try
@@ -484,7 +499,7 @@ namespace SilentNotes.Platforms
 
         private void EnsureDirectories()
         {
-            foreach (string dir in new[] { _rootDir, _historyDir, _bookmarksDir, _cookiesDir, _cacheDir, _filesDir, _aiDir, _adblockDir, _fontsDir, _pagesDir })
+            foreach (string dir in new[] { _rootDir, _historyDir, _bookmarksDir, _cacheDir, _filesDir, _adblockDir, _fontsDir, _pagesDir })
             {
                 try
                 {
@@ -648,8 +663,15 @@ namespace SilentNotes.Platforms
                 if (string.IsNullOrEmpty(host))
                     return;
 
-                Directory.CreateDirectory(_cookiesDir);
-                File.WriteAllText(Path.Combine(_cookiesDir, host + ".txt"), cookies.Replace("; ", "\n"), Encoding.UTF8);
+                if (_secretStore == null)
+                {
+                    AnoteFileLog.Warn("Secrets", "Cookie dump skipped: encrypted storage unavailable");
+                    return;
+                }
+
+                string relativePath = AbroSecretMigration.GetCookieRelativePath(host + ".txt");
+                if (!_secretStore.TryWriteText(relativePath, cookies.Replace("; ", "\n")))
+                    AnoteFileLog.Warn("Secrets", "Could not write encrypted cookie dump for " + host);
             }
             catch
             {

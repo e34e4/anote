@@ -77,8 +77,13 @@ namespace SilentNotes.Platforms.Services
                 if (headers.Count == 0)
                     return null;
 
+                // Transient plaintext cookies for yt-dlp stay in app-private no-backup storage
+                // and are deleted after the run.
+                string tempBase = _appContext?.Context?.NoBackupFilesDir?.AbsolutePath
+                    ?? _appContext?.Context?.CacheDir?.AbsolutePath
+                    ?? Path.GetTempPath();
                 string path = Path.Combine(
-                    _appContext.Context?.CacheDir?.AbsolutePath ?? Path.GetTempPath(),
+                    tempBase,
                     "ytdlp-cookies-" + Guid.NewGuid().ToString("N") + ".txt");
                 YtDlpUrlHelper.WriteNetscapeCookiesFile(path, headers);
                 return File.Exists(path) && new FileInfo(path).Length > 40 ? path : null;

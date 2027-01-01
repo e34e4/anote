@@ -4,6 +4,7 @@
 // file, You can obtain one at http://mozilla.org/MPL/2.0/.
 
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -16,49 +17,46 @@ namespace SilentNotes.Services
     public class AbroAiStoreService : IAbroAiStoreService
     {
         private readonly object _lock = new object();
+        private readonly SecretFileStore _secretStore;
+        private readonly IReadOnlyList<string> _legacyAbroRoots;
+        private readonly IReadOnlyList<string> _legacyStorePaths;
         private AbroAiStoreModel _cached;
 
         /// <summary>
-        /// Initializes a new instance of the <see cref="AbroAiStoreService"/> class.
+        /// Initializes a new instance of the <see cref="AbroAiStoreService"/> class using the
+        /// default encrypted private storage.
         /// </summary>
-        public AbroAiStoreService()
+        public AbroAiStoreService(IDataProtectionService dataProtectionService)
+            : this(dataProtectionService, null, null)
         {
-            StoreFilePath = Path.Combine(ResolveRootDirectory(), "ai", "store.json");
-            TryMigrateFromLegacyLocations();
         }
 
         /// <summary>
-        /// Copies <c>ai/store.json</c> from legacy <c>/sdcard/abro</c> into <see cref="AnotePaths.Abro"/>
-        /// when the new location is empty.
+        /// Initializes a new instance of the <see cref="AbroAiStoreService"/> class with explicit
+        /// storage paths (primarily for unit tests).
         /// </summary>
-        private void TryMigrateFromLegacyLocations()
+        public AbroAiStoreService(
+            IDataProtectionService dataProtectionService,
+            string secretRootDirectory,
+            IEnumerable<string> legacyAbroRootDirectories)
         {
+            if (dataProtectionService == null)
+                throw new ArgumentNullException(nameof(dataProtectionService));
+
+            _secretStore = new SecretFileStore(
+                dataProtectionService,
+                secretRootDirectory ?? AnotePaths.GetPrivateSecretRootDirectory());
+            _legacyAbroRoots = (legacyAbroRootDirectories ?? AnotePaths.GetLegacyAbroRootDirectories()).ToList();
+            _legacyStorePaths = BuildLegacyStorePaths(_legacyAbroRoots);
+            StoreFilePath = _secretStore.GetPath(AbroSecretMigration.AiStoreRelativePath);
+
             try
             {
-                if (File.Exists(StoreFilePath) && new FileInfo(StoreFilePath).Length > 2)
-                    return;
-
-                foreach (string legacyRoot in new[]
-                         {
-                             Path.Combine("/sdcard", "abro"),
-                             Path.Combine("/storage", "emulated", "0", "abro"),
-                         })
-                {
-                    string legacy = Path.Combine(legacyRoot, "ai", "store.json");
-                    if (!File.Exists(legacy))
-                        continue;
-                    if (string.Equals(Path.GetFullPath(legacy), Path.GetFullPath(StoreFilePath), StringComparison.OrdinalIgnoreCase))
-                        continue;
-
-                    string dir = Path.GetDirectoryName(StoreFilePath);
-                    if (!string.IsNullOrEmpty(dir))
-                        Directory.CreateDirectory(dir);
-                    File.Copy(legacy, StoreFilePath, overwrite: false);
-                    return;
-                }
+                AbroSecretMigration.MigrateAbroAiStore(_secretStore, _legacyAbroRoots);
             }
-            catch (Exception)
+            catch (Exception ex)
             {
+                AnoteFileLog.Warn("Secrets", "AI store migration failed", ex);
             }
         }
 
@@ -75,9 +73,8 @@ namespace SilentNotes.Services
 
                 try
                 {
-                    if (File.Exists(StoreFilePath))
+                    if (_secretStore.TryReadText(AbroSecretMigration.AiStoreRelativePath, out string json))
                     {
-                        string json = File.ReadAllText(StoreFilePath, Encoding.UTF8);
                         AbroAiStoreModel parsed = AbroAiStoreFormat.Parse(json);
                         if (parsed != null)
                         {
@@ -88,6 +85,14 @@ namespace SilentNotes.Services
                 }
                 catch (Exception)
                 {
+                }
+
+                // If migration could not complete (for example the keystore was temporarily
+                // unavailable), keep the feature usable by reading the legacy file read-only.
+                if (TryReadLegacyStore(out AbroAiStoreModel legacy))
+                {
+                    _cached = legacy;
+                    return _cached;
                 }
 
                 _cached = new AbroAiStoreModel();
@@ -107,17 +112,13 @@ namespace SilentNotes.Services
                 {
                     store.TrimConversations();
                     store.Touch();
-                    string directory = Path.GetDirectoryName(StoreFilePath);
-                    if (!string.IsNullOrEmpty(directory))
-                        Directory.CreateDirectory(directory);
-
                     string json = AbroAiStoreFormat.Serialize(store);
-                    string temp = StoreFilePath + ".tmp";
-                    File.WriteAllText(temp, json, Encoding.UTF8);
-                    if (File.Exists(StoreFilePath))
-                        File.Delete(StoreFilePath);
-                    File.Move(temp, StoreFilePath);
+                    if (!_secretStore.TryWriteText(AbroSecretMigration.AiStoreRelativePath, json))
+                        return false;
+
                     _cached = store;
+                    if (_legacyStorePaths.Any(File.Exists))
+                        AbroSecretMigration.MigrateAbroAiStore(_secretStore, _legacyAbroRoots);
                     return true;
                 }
                 catch (Exception)
@@ -138,7 +139,7 @@ namespace SilentNotes.Services
                 AbroAiStoreModel local = LoadOrDefault();
                 bool changed = false;
 
-                foreach (AbroAiProviderModel remoteProvider in remote.Providers ?? new System.Collections.Generic.List<AbroAiProviderModel>())
+                foreach (AbroAiProviderModel remoteProvider in remote.Providers ?? new List<AbroAiProviderModel>())
                 {
                     // One provider per API endpoint+model: skip adding when it already exists.
                     AbroAiProviderModel localProvider = local.Providers.Find(p =>
@@ -149,8 +150,12 @@ namespace SilentNotes.Services
                         if (remoteProvider.ModifiedAt > localProvider.ModifiedAt)
                         {
                             Guid keepId = localProvider.Id;
+                            string localApiKey = localProvider.ApiKey;
                             remoteProvider.CloneTo(localProvider);
                             localProvider.Id = keepId;
+                            // Sync uploads omit credentials; never erase the local API key.
+                            if (string.IsNullOrEmpty(remoteProvider.ApiKey))
+                                localProvider.ApiKey = localApiKey;
                             changed = true;
                         }
                         continue;
@@ -163,7 +168,7 @@ namespace SilentNotes.Services
                 if (DeduplicateProviders(local))
                     changed = true;
 
-                foreach (AbroAiConversationModel remoteConversation in remote.Conversations ?? new System.Collections.Generic.List<AbroAiConversationModel>())
+                foreach (AbroAiConversationModel remoteConversation in remote.Conversations ?? new List<AbroAiConversationModel>())
                 {
                     AbroAiConversationModel localConversation = local.Conversations.Find(c => c.Id == remoteConversation.Id);
                     if (localConversation == null)
@@ -197,9 +202,48 @@ namespace SilentNotes.Services
         }
 
         /// <summary>
-        /// Resolves the Abro root directory (<see cref="AnotePaths.Abro"/>).
+        /// Resolves the Abro root directory (<see cref="AnotePaths.Abro"/>) for non-secret data.
         /// </summary>
         internal static string ResolveRootDirectory() => AnotePaths.Abro;
+
+        private bool TryReadLegacyStore(out AbroAiStoreModel model)
+        {
+            model = null;
+            foreach (string legacyPath in _legacyStorePaths)
+            {
+                try
+                {
+                    if (!File.Exists(legacyPath))
+                        continue;
+                    string json = File.ReadAllText(legacyPath, Encoding.UTF8);
+                    AbroAiStoreModel parsed = AbroAiStoreFormat.Parse(json);
+                    if (parsed != null)
+                    {
+                        model = parsed;
+                        return true;
+                    }
+                }
+                catch (Exception)
+                {
+                }
+            }
+
+            return false;
+        }
+
+        private static IReadOnlyList<string> BuildLegacyStorePaths(IReadOnlyList<string> legacyAbroRoots)
+        {
+            var result = new List<string>();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (string root in legacyAbroRoots)
+            {
+                string path = Path.Combine(root, "ai", "store.json");
+                if (seen.Add(path))
+                    result.Add(path);
+            }
+
+            return result;
+        }
 
         private static bool SameProviderEndpoint(AbroAiProviderModel a, AbroAiProviderModel b)
         {
@@ -220,7 +264,7 @@ namespace SilentNotes.Services
                 return false;
 
             bool changed = false;
-            var kept = new System.Collections.Generic.List<AbroAiProviderModel>();
+            var kept = new List<AbroAiProviderModel>();
             foreach (AbroAiProviderModel provider in store.Providers)
             {
                 AbroAiProviderModel existing = kept.Find(p =>
@@ -231,8 +275,11 @@ namespace SilentNotes.Services
                     if (provider.ModifiedAt > existing.ModifiedAt)
                     {
                         Guid keepId = existing.Id;
+                        string existingApiKey = existing.ApiKey;
                         provider.CloneTo(existing);
                         existing.Id = keepId;
+                        if (string.IsNullOrEmpty(provider.ApiKey))
+                            existing.ApiKey = existingApiKey;
                     }
                     continue;
                 }
@@ -254,6 +301,5 @@ namespace SilentNotes.Services
             }
             return changed;
         }
-
     }
 }

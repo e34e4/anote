@@ -26,9 +26,6 @@ namespace SilentNotes.ViewModels
     /// </summary>
     public partial class FileViewModel : ViewModelBase
     {
-        private const string OAuthPendingFileName = "oauth_pending.json";
-        private const string OAuthResponseFileName = "oauth_response.json";
-
         private readonly IWebdavFileService _webdavService;
         private readonly ISettingsService _settingsService;
         private readonly IFilePickerService _filePickerService;
@@ -39,6 +36,8 @@ namespace SilentNotes.ViewModels
         private readonly INativeBrowserService _nativeBrowserService;
         private readonly IMessengerService _messengerService;
         private readonly ICryptoRandomService _randomService;
+        private readonly FileOAuthSecretStore _fileOAuthSecretStore;
+        private readonly IReadOnlyList<string> _legacyAnoteRootDirectories;
         private readonly HashSet<string> _selectedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private string _handledOAuthRedirect;
 
@@ -77,7 +76,10 @@ namespace SilentNotes.ViewModels
             ICloudStorageClientFactory cloudStorageClientFactory = null,
             INativeBrowserService nativeBrowserService = null,
             IMessengerService messengerService = null,
-            ICryptoRandomService randomService = null)
+            ICryptoRandomService randomService = null,
+            IDataProtectionService dataProtectionService = null,
+            string secretRootDirectory = null,
+            IEnumerable<string> legacyAnoteRootDirectories = null)
         {
             _webdavService = webdavService;
             _settingsService = settingsService;
@@ -89,6 +91,39 @@ namespace SilentNotes.ViewModels
             _nativeBrowserService = nativeBrowserService;
             _messengerService = messengerService;
             _randomService = randomService;
+
+            IDataProtectionService protection = dataProtectionService;
+            if (protection == null)
+            {
+                try
+                {
+                    protection = Ioc.Instance.GetService<IDataProtectionService>();
+                }
+                catch (Exception)
+                {
+                }
+            }
+
+            if (protection != null)
+            {
+                var secretStore = new SecretFileStore(
+                    protection,
+                    secretRootDirectory ?? AnotePaths.GetPrivateSecretRootDirectory());
+                _fileOAuthSecretStore = new FileOAuthSecretStore(secretStore);
+                _legacyAnoteRootDirectories = (legacyAnoteRootDirectories ?? AnotePaths.GetLegacyAnoteRootDirectories()).ToList();
+                try
+                {
+                    AbroSecretMigration.MigrateFileOAuth(secretStore, _legacyAnoteRootDirectories);
+                }
+                catch (Exception ex)
+                {
+                    AnoteFileLog.Warn("Secrets", "OAuth secret migration failed", ex);
+                }
+            }
+            else
+            {
+                _legacyAnoteRootDirectories = Array.Empty<string>();
+            }
 
             _messengerService?.Register<SilentNotes.FileCloudOAuthRedirectMessage>(this, (_, message) =>
             {

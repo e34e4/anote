@@ -8,8 +8,9 @@ using System.Threading.Tasks;
 namespace SilentNotes.Services
 {
     /// <summary>
-    /// Opens the light multi-tab "Abro" web browser, which keeps its history, cookies, cache and
-    /// other files in a visible folder on the device storage.
+    /// Opens the light multi-tab "Abro" web browser, which keeps its history, cache and other
+    /// portable files in a visible folder on the device storage. Cookie dumps and AI data are
+    /// stored in encrypted app-private storage.
     /// </summary>
     public interface IAbroBrowserService
     {

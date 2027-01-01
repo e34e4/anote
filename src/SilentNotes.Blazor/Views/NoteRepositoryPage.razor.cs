@@ -615,7 +615,8 @@ namespace SilentNotes.Views
 					CloudStorageClientFactory,
 					NativeBrowserService,
 					MessengerService,
-					CryptoRandomSource);
+					CryptoRandomSource,
+					DataProtectionService);
 				break;
 			case 11:
 				_phoneViewModel ??= new PhoneViewModel(

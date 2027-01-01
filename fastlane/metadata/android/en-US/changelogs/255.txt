@@ -1,0 +1,3 @@
+• Security: API keys, proxy credentials, browser cookies, AI conversations, and OAuth tokens are moved out of /sdcard/anote into encrypted app-private no-backup storage, with automatic verified migration and removal of legacy plaintext copies.
+• Security: AI/WebDAV sync no longer uploads API keys.
+• UI: overflow menus keep a stable width on narrow phones.

@@ -102,7 +102,7 @@ namespace SilentNotes.ViewModels
 
             string state = SilentNotes.FileOAuthSession.StatePrefix + CryptoUtils.GenerateRandomBase62String(16, _randomService);
             string verifier = CryptoUtils.GenerateRandomBase62String(64, _randomService);
-            WriteOAuthPending(new FileOAuthPending
+            var pending = new FileOAuthPending
             {
                 LocationId = location.Id,
                 CloudStorageId = cloudStorageId,
@@ -111,7 +111,12 @@ namespace SilentNotes.ViewModels
                 RemoteFolder = location.RemoteFolder,
                 State = state,
                 CodeVerifier = verifier,
-            });
+            };
+            if (!WriteOAuthPending(pending))
+            {
+                _feedbackService?.ShowToast(_languageService["file_cloud_oauth_unavailable"], FeedbackSeverity.Warning);
+                return;
+            }
 
             // Keep the row in settings so a successful redirect can find it even if the overlay closed.
             UpsertEditLocationIntoSettings(location);
@@ -275,37 +280,32 @@ namespace SilentNotes.ViewModels
                 && (!string.IsNullOrEmpty(token.AccessToken) || !string.IsNullOrEmpty(token.RefreshToken));
         }
 
-        private static string EnsureFileWorkspace()
+        private bool WriteOAuthPending(FileOAuthPending pending)
         {
-            AnotePaths.EnsureDirectories();
-            string root = AnotePaths.FileDir;
-            Directory.CreateDirectory(root);
-            return root;
+            if (pending == null || _fileOAuthSecretStore == null)
+                return false;
+            try
+            {
+                string json = JsonSerializer.Serialize(pending);
+                if (!_fileOAuthSecretStore.TryWritePending(json))
+                    return false;
+                AbroSecretMigration.DeleteLegacyOAuthPending(_legacyAnoteRootDirectories);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                AnoteFileLog.Warn("Secrets", "Could not write pending OAuth request", ex);
+                return false;
+            }
         }
 
-        private static string LocationDirectory(string locationId)
+        private FileOAuthPending ReadOAuthPending()
         {
-            string safeId = string.IsNullOrWhiteSpace(locationId) ? "unknown" : locationId.Trim();
-            string dir = Path.Combine(EnsureFileWorkspace(), safeId);
-            Directory.CreateDirectory(dir);
-            return dir;
-        }
-
-        private static void WriteOAuthPending(FileOAuthPending pending)
-        {
-            string path = Path.Combine(EnsureFileWorkspace(), OAuthPendingFileName);
-            string json = JsonSerializer.Serialize(pending);
-            System.IO.File.WriteAllText(path, json, Encoding.UTF8);
-        }
-
-        private static FileOAuthPending ReadOAuthPending()
-        {
-            string path = Path.Combine(EnsureFileWorkspace(), OAuthPendingFileName);
-            if (!System.IO.File.Exists(path))
+            if (_fileOAuthSecretStore == null || !_fileOAuthSecretStore.TryReadPending(out string json))
                 return null;
             try
             {
-                return JsonSerializer.Deserialize<FileOAuthPending>(System.IO.File.ReadAllText(path));
+                return JsonSerializer.Deserialize<FileOAuthPending>(json);
             }
             catch
             {
@@ -313,22 +313,22 @@ namespace SilentNotes.ViewModels
             }
         }
 
-        private static void ClearOAuthPending()
+        private void ClearOAuthPending()
         {
             try
             {
-                string path = Path.Combine(EnsureFileWorkspace(), OAuthPendingFileName);
-                if (System.IO.File.Exists(path))
-                    System.IO.File.Delete(path);
+                _fileOAuthSecretStore?.TryDeletePending();
             }
             catch
             {
             }
+
+            AbroSecretMigration.DeleteLegacyOAuthPending(_legacyAnoteRootDirectories);
         }
 
-        private static void WriteOAuthResponseToDisk(string locationId, string cloudStorageId, CloudStorageToken token)
+        private void WriteOAuthResponseToDisk(string locationId, string cloudStorageId, CloudStorageToken token)
         {
-            if (token == null)
+            if (token == null || _fileOAuthSecretStore == null)
                 return;
 
             var payload = new
@@ -339,23 +339,27 @@ namespace SilentNotes.ViewModels
                 refreshToken = token.RefreshToken,
                 expiryDate = token.ExpiryDate?.ToString("o", CultureInfo.InvariantCulture),
             };
-            string path = Path.Combine(LocationDirectory(locationId), OAuthResponseFileName);
-            System.IO.File.WriteAllText(path, JsonSerializer.Serialize(payload, new JsonSerializerOptions { WriteIndented = true }), Encoding.UTF8);
+            string json = JsonSerializer.Serialize(payload, new JsonSerializerOptions { WriteIndented = true });
+            if (!_fileOAuthSecretStore.TryWriteResponse(locationId, json))
+                AnoteFileLog.Warn("Secrets", "Could not save encrypted OAuth response for location " + locationId);
+            else
+                AbroSecretMigration.DeleteLegacyOAuthLocation(locationId, _legacyAnoteRootDirectories);
         }
 
-        private static void TryDeleteLocationOAuthFiles(string locationId)
+        private void TryDeleteLocationOAuthFiles(string locationId)
         {
             if (string.IsNullOrWhiteSpace(locationId))
                 return;
+
             try
             {
-                string dir = Path.Combine(AnotePaths.FileDir, locationId.Trim());
-                if (Directory.Exists(dir))
-                    Directory.Delete(dir, true);
+                _fileOAuthSecretStore?.TryDeleteLocation(locationId);
             }
-            catch
+            catch (Exception)
             {
             }
+
+            AbroSecretMigration.DeleteLegacyOAuthLocation(locationId, _legacyAnoteRootDirectories);
         }
 
         private sealed class FileOAuthPending

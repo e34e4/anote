@@ -637,6 +637,8 @@ namespace SilentNotes.Platforms
             {
             }
 
+            _secretStore?.TryDeleteDirectory(AbroSecretMigration.CookiesRelativeDirectory);
+            AbroSecretMigration.DeleteLegacyCookies(AnotePaths.GetLegacyAbroRootDirectories());
             DeleteDirectoryContent(_cookiesDir);
             ShowToast("Cookies cleared");
         }

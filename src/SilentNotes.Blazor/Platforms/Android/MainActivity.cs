@@ -245,6 +245,16 @@ namespace SilentNotes
                 AnoteFileLog.Error("Storage", "EnsureDirectories failed", ex);
             }
 
+            // Move legacy plaintext secrets from shared storage into encrypted app-private storage.
+            try
+            {
+                Ioc.Instance.GetService<ISecretMigrationService>()?.MigrateAll();
+            }
+            catch (Exception ex)
+            {
+                AnoteFileLog.Error("Secrets", "Secret migration failed", ex);
+            }
+
             // Extract bundled ffmpeg / yt-dlp (or download if missing) in the background.
             _ = System.Threading.Tasks.Task.Run(async () =>
             {

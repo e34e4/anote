@@ -1298,11 +1298,42 @@ namespace SilentNotes.Services
                     if (!File.Exists(legacy))
                         continue;
                     File.Copy(legacy, privatePath, overwrite: false);
+                    if (File.Exists(privatePath) && FilesEqual(privatePath, legacy))
+                    {
+                        try
+                        {
+                            File.Delete(legacy);
+                        }
+                        catch (Exception)
+                        {
+                        }
+                    }
                     return;
                 }
             }
             catch (Exception)
             {
+            }
+        }
+
+        private static bool FilesEqual(string leftPath, string rightPath)
+        {
+            try
+            {
+                byte[] left = File.ReadAllBytes(leftPath);
+                byte[] right = File.ReadAllBytes(rightPath);
+                if (left.Length != right.Length)
+                    return false;
+                for (int i = 0; i < left.Length; i++)
+                {
+                    if (left[i] != right[i])
+                        return false;
+                }
+                return true;
+            }
+            catch (Exception)
+            {
+                return false;
             }
         }
 
